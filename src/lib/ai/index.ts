@@ -1,23 +1,24 @@
-import { createGoogleGenerativeAI } from '@ai-sdk/google'
-import { createGroq } from '@ai-sdk/groq'
+import { supabase } from '../supabase'
+import type { ChatInput, TaskInput, TaskName, TaskOutput } from '../../../supabase/functions/ai/tasks'
 
-// ── Providers ──────────────────────────────────────────────────────────────────
+// Las claves de IA viven en la Edge Function `ai`, nunca en el navegador.
 
-export const google = createGoogleGenerativeAI({
-  apiKey: import.meta.env.VITE_GEMINI_API_KEY,
-})
+async function invoke<T>(task: string, input: unknown): Promise<T> {
+  const { data, error } = await supabase.functions.invoke<T>('ai', { body: { task, input } })
+  if (error) throw error
+  if (data === null) throw new Error('La IA no devolvió contenido')
+  return data
+}
 
-export const groq = createGroq({
-  apiKey: import.meta.env.VITE_GROQ_API_KEY,
-})
+export function runTask<T extends TaskName>(task: T, input: TaskInput<T>): Promise<TaskOutput<T>> {
+  return invoke(task, input)
+}
 
-// ── Modelos por tarea ──────────────────────────────────────────────────────────
+export async function runChat(input: ChatInput): Promise<string> {
+  const { text } = await invoke<{ text: string }>('chat', input)
+  return text
+}
 
-/** Corrección, generación de flashcards, ejercicios — contexto largo */
-export const geminiFlash = google('gemini-1.5-flash')
-
-/** Conversación en tiempo real, feedback instantáneo — ultrarápido */
-export const groqLlama = groq('llama-3.3-70b-versatile')
-
-/** Fallback ligero */
-export const groqFast = groq('llama-3.1-8b-instant')
+export type { ChatInput, TaskInput, TaskOutput }
+export type Level = TaskInput<'input'>['level']
+export type LanguageName = TaskInput<'exercises'>['language']

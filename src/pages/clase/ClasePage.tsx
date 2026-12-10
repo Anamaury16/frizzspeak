@@ -972,7 +972,7 @@ function SimulationBlock({
 }: {
   block: MockBlock
   onComplete: () => void
-  level?: string
+  level?: CEFRLevel
 }) {
   const turns = block.turns ?? []
   const totalTurns = block.totalTurns ?? turns.length
@@ -1171,7 +1171,7 @@ function WritingBlock({
   onComplete: () => void
   writingPrompt?: string
   writingHints?: string[]
-  level?: string
+  level?: CEFRLevel
 }) {
   const [text, setText] = useState('')
   const [correcting, setCorrecting] = useState(false)
@@ -1835,7 +1835,7 @@ export default function ClasePage() {
               )}
 
               {currentBlock.type === 'simulation' && (
-                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} level={modulo.toUpperCase()} />
+                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} level={modulo.toUpperCase() as CEFRLevel} />
               )}
 
               {currentBlock.type === 'writing' && (
@@ -1843,7 +1843,7 @@ export default function ClasePage() {
                   onComplete={handleBlockComplete}
                   writingPrompt={currentBlock.writingPrompt}
                   writingHints={currentBlock.writingHints}
-                  level={modulo.toUpperCase()}
+                  level={modulo.toUpperCase() as CEFRLevel}
                 />
               )}
 

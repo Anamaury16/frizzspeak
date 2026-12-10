@@ -1,0 +1,9 @@
+{
+  "imports": {
+    "ai": "npm:ai@7.0.171",
+    "@ai-sdk/google": "npm:@ai-sdk/google@4.0.119",
+    "@ai-sdk/groq": "npm:@ai-sdk/groq@4.0.82",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.119.0",
+    "zod": "npm:zod@4.6.7"
+  }
+}

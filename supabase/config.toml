@@ -1,0 +1,5 @@
+project_id = "frizzspeak"
+
+[functions.ai]
+# La función comprueba por sí misma que haya un usuario con sesión (ver isLoggedIn).
+verify_jwt = false
