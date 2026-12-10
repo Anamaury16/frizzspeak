@@ -121,6 +121,22 @@ const CorrectionSchema = z.object({
   overallFeedback: z.string(),
 })
 
+const ExamQuestionSchema = z.object({
+  type: z.enum(['multiple_choice', 'fill_blank', 'true_false']),
+  prompt: z.string(),
+  options: z.array(z.string()).optional(),
+  correctAnswer: z.string(),
+})
+
+const ExamSchema = z.object({
+  reading: z.object({ text: z.string(), questions: z.array(ExamQuestionSchema) }),
+  listening: z.object({ script: z.string(), questions: z.array(ExamQuestionSchema) }),
+  grammar: z.array(ExamQuestionSchema),
+  vocabulary: z.array(ExamQuestionSchema),
+  writing: z.object({ prompt: z.string(), minWords: z.number().int().min(20).max(150) }),
+  simulation: z.object({ scenario: z.string(), questions: z.array(z.string()) }),
+})
+
 // ─── Tareas ───────────────────────────────────────────────────────────────────
 
 type Provider = 'gemini' | 'groq'
@@ -271,6 +287,33 @@ Cada flashcard debe tener:
 - tags: etiquetas de categoría (ej: ["verbo", "cotidiano"])
 
 Adapta la complejidad al nivel ${level}. Prioriza vocabulario de alta frecuencia.`,
+  }),
+
+  exam: task({
+    provider: 'gemini',
+    input: z.object({ level, topics: z.array(topic).min(1).max(6), grammar: z.array(grammarFocus).min(1).max(6) }),
+    output: ExamSchema,
+    prompt: ({ level, topics, grammar }) => `Create an English level exam for a Spanish-speaking ${level} student.
+
+Topics studied:
+${topics.map((t) => `- ${t}`).join('\n')}
+Grammar studied:
+${grammar.map((g) => `- ${g}`).join('\n')}
+
+Sections:
+- reading: an original English text (60-90 words for A1-A2, 120-180 for B1+) and 5 comprehension questions about it
+- listening: an original English monologue to be read aloud (50-80 words for A1-A2, 100-140 for B1+), on a different topic than the reading, and 5 comprehension questions about it
+- grammar: 5 questions on the grammar studied
+- vocabulary: 5 questions on vocabulary from the topics studied
+- writing: a writing task whose instructions are IN SPANISH, and minWords (30 for A1-A2, 50 for B1, 80 for B2-C1)
+- simulation: a scenario description IN SPANISH and exactly 3 questions IN ENGLISH that the other person asks the student
+
+Question rules:
+- Mix types: multiple_choice, true_false and fill_blank
+- multiple_choice: exactly 4 different options, only one correct; correctAnswer must be copied exactly from options
+- true_false: the prompt is a statement, not a question; correctAnswer is "true" or "false"
+- fill_blank: use ___ in the prompt; correctAnswer is a single word and the sentence must allow only that word
+- Every question must have one unambiguous answer. Keep the difficulty at ${level}.`,
   }),
 
   correction: task({
