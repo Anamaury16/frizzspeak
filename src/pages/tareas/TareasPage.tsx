@@ -1,0 +1,341 @@
+import { useState, useEffect } from 'react'
+import {
+  Music,
+  Headphones,
+  PlayCircle,
+  FileText,
+  CheckCircle2,
+  ExternalLink,
+  ClipboardList,
+  Search,
+  Clock,
+} from 'lucide-react'
+import type { Task, TaskType, CEFRLevel } from '../../types'
+import { getTasks, markTaskDone } from '../../services/tasks'
+import SkeletonCard from '../../components/ui/SkeletonCard'
+import EmptyState from '../../components/ui/EmptyState'
+import { useToast } from '../../contexts/ToastContext'
+import PageHeader from '../../components/layout/PageHeader'
+import { useAuth } from '../../contexts/AuthContext'
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+const typeConfig: Record<TaskType, { label: string; Icon: React.ComponentType<{ className?: string }> }> = {
+  song:    { label: 'Canción',  Icon: Music },
+  podcast: { label: 'Podcast',  Icon: Headphones },
+  video:   { label: 'Video',    Icon: PlayCircle },
+  article: { label: 'Artículo', Icon: FileText },
+}
+
+const levelColors: Record<CEFRLevel, string> = {
+  A1: 'bg-cyan-100 text-cyan-700',
+  A2: 'bg-sky-100 text-sky-600',
+  B1: 'bg-blue-100 text-blue-700',
+  B2: 'bg-violet-100 text-violet-700',
+  C1: 'bg-pink-100 text-pink-700',
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso)
+  return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return m > 0 ? `${h}h ${m}min` : `${h}h`
+}
+
+// ─── Pending task card ────────────────────────────────────────────────────────
+
+function PendingTaskCard({
+  task,
+  onDone,
+}: {
+  task: Task
+  onDone: (taskId: string, notes: string) => Promise<void>
+}) {
+  const [notes, setNotes] = useState(task.userNotes ?? '')
+  const [submitting, setSubmitting] = useState(false)
+  const { Icon } = typeConfig[task.type]
+
+  const handleMark = async () => {
+    setSubmitting(true)
+    try {
+      await onDone(task.id, notes)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="bg-white rounded-2xl p-5 space-y-4">
+      {/* Header */}
+      <div className="flex items-start gap-3">
+        <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-ice text-glacier shrink-0">
+          <Icon className="w-5 h-5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap mb-1">
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-ice text-glacier`}>
+              {typeConfig[task.type].label}
+            </span>
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${levelColors[task.level]}`}>
+              {task.level}
+            </span>
+          </div>
+          <h3 className="font-heading font-bold text-night text-base leading-snug">{task.title}</h3>
+          {(task.artist || task.platform || task.durationMinutes) && (
+            <p className="text-night/40 text-sm mt-0.5">
+              {[task.artist, task.platform, formatDuration(task.durationMinutes)]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Instructions */}
+      <div>
+        <div className="flex items-center gap-1.5 mb-1.5 text-night/50">
+          <ClipboardList className="w-4 h-4" />
+          <p className="text-xs font-semibold uppercase tracking-wide">Instrucciones</p>
+        </div>
+        <p className="text-night/70 text-sm leading-relaxed">{task.instructions}</p>
+      </div>
+
+      {/* Words to find */}
+      {task.wordsToFind.length > 0 && (
+        <div>
+          <div className="flex items-center gap-1.5 mb-1.5 text-night/50">
+            <Search className="w-4 h-4" />
+            <p className="text-xs font-semibold uppercase tracking-wide">Qué buscar</p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {task.wordsToFind.map(w => (
+              <span key={w} className="px-2.5 py-1 bg-ice text-glacier text-xs font-medium rounded-lg">
+                {w}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Review note */}
+      <div className="flex items-center gap-2 bg-[#FFF7ED] rounded-xl px-3.5 py-2.5">
+        <Clock className="w-4 h-4 text-[#F59E0B] shrink-0" />
+        <p className="text-[#92400E] text-xs">Se revisa al inicio de tu próxima clase</p>
+      </div>
+
+      {/* External link */}
+      {task.url && (
+        <a
+          href={task.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 text-glacier text-sm font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-glacier/50 rounded"
+        >
+          Abrir en {task.platform}
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      )}
+
+      <hr className="border-ice" />
+
+      {/* Notes textarea */}
+      <div>
+        <div className="flex items-center gap-1.5 mb-2 text-night/50">
+          <FileText className="w-4 h-4" />
+          <p className="text-xs font-semibold uppercase tracking-wide">Mis apuntes</p>
+        </div>
+        <textarea
+          value={notes}
+          onChange={e => setNotes(e.target.value)}
+          placeholder={task.verificationNote}
+          rows={4}
+          className="w-full bg-snow border border-ice rounded-xl px-3.5 py-3 text-night text-sm placeholder:text-night/30 resize-none focus:outline-none focus:ring-2 focus:ring-glacier/50 leading-relaxed"
+        />
+      </div>
+
+      {/* Mark done */}
+      <button
+        onClick={handleMark}
+        disabled={submitting}
+        className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-white text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-glacier/50"
+        style={{ background: 'linear-gradient(135deg,#1E88FF,#22D3EE)' }}
+      >
+        <CheckCircle2 className="w-4 h-4" />
+        {submitting ? 'Guardando...' : 'Marcar como hecha'}
+      </button>
+    </div>
+  )
+}
+
+// ─── Completed task card ──────────────────────────────────────────────────────
+
+function CompletedTaskCard({ task }: { task: Task }) {
+  const { Icon } = typeConfig[task.type]
+  return (
+    <div className="bg-white rounded-2xl p-5 space-y-3 opacity-80">
+      {/* Header */}
+      <div className="flex items-start gap-3">
+        <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-[#F0FDF4] text-[#22C55E] shrink-0">
+          <CheckCircle2 className="w-5 h-5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap mb-1">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#F0FDF4] text-[#22C55E]">
+              <Icon className="w-3 h-3" />
+              {typeConfig[task.type].label}
+            </span>
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${levelColors[task.level]}`}>
+              {task.level}
+            </span>
+          </div>
+          <h3 className="font-heading font-bold text-night text-base leading-snug">{task.title}</h3>
+          {task.completedAt && (
+            <p className="text-night/40 text-xs mt-0.5">Completada el {formatDate(task.completedAt)}</p>
+          )}
+        </div>
+      </div>
+
+      {/* User notes */}
+      {task.userNotes && (
+        <div className="bg-snow rounded-xl px-4 py-3">
+          <p className="text-xs font-semibold text-night/40 uppercase tracking-wide mb-1.5">Tus apuntes</p>
+          <p className="text-night/70 text-sm leading-relaxed">{task.userNotes}</p>
+        </div>
+      )}
+
+      {/* Verification result */}
+      {task.verificationResult && (
+        <div className="bg-[#F0FDF4] rounded-xl px-4 py-3">
+          <p className="text-xs font-semibold text-[#22C55E] uppercase tracking-wide mb-1.5">Resultado</p>
+          <p className="text-[#166534] text-sm leading-relaxed">{task.verificationResult}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Page ─────────────────────────────────────────────────────────────────────
+
+export default function TareasPage() {
+  const { showToast } = useToast()
+  const { enrollmentId } = useAuth()
+  const [tab, setTab] = useState<'pending' | 'completed'>('pending')
+
+  const [pending, setPending] = useState<Task[]>([])
+  const [completed, setCompleted] = useState<Task[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    setLoading(true)
+    Promise.all([
+      getTasks(enrollmentId ?? 'enr-1', 'pending'),
+      getTasks(enrollmentId ?? 'enr-1', 'completed'),
+    ])
+      .then(([p, c]) => {
+        setPending(p)
+        setCompleted(c)
+      })
+      .finally(() => setLoading(false))
+  }, [])
+
+  const handleMarkDone = async (taskId: string, notes: string) => {
+    await markTaskDone(taskId, notes)
+    // Move task from pending to completed in local state
+    setPending(prev => {
+      const task = prev.find(t => t.id === taskId)
+      if (task) {
+        const updated: Task = {
+          ...task,
+          status: 'completed',
+          completedAt: new Date().toISOString(),
+          userNotes: notes,
+          verificationResult: '¡Buen trabajo! Tu compromiso ha sido registrado. Sigue practicando.',
+        }
+        setCompleted(c => [updated, ...c])
+      }
+      return prev.filter(t => t.id !== taskId)
+    })
+    showToast('¡Tarea completada! Se revisará en tu próxima clase.', 'success')
+  }
+
+  return (
+    <>
+    <PageHeader title="Mis tareas" />
+    <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 pb-24">
+
+      {/* ── Tabs ── */}
+      <div className="flex gap-1 bg-ice rounded-xl p-1 mb-6 w-fit">
+        <button
+          onClick={() => setTab('pending')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 ${
+            tab === 'pending'
+              ? 'bg-white text-night shadow-sm'
+              : 'text-night/50 hover:text-night'
+          }`}
+        >
+          Pendientes
+          {!loading && pending.length > 0 && (
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-glacier text-white text-xs font-bold">
+              {pending.length}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => setTab('completed')}
+          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 ${
+            tab === 'completed'
+              ? 'bg-white text-night shadow-sm'
+              : 'text-night/50 hover:text-night'
+          }`}
+        >
+          Completadas
+          {!loading && completed.length > 0 && (
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#22C55E] text-white text-xs font-bold">
+              {completed.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* ── Content ── */}
+      {loading ? (
+        <div className="space-y-4">
+          <SkeletonCard lines={4} />
+          <SkeletonCard lines={4} />
+        </div>
+      ) : tab === 'pending' ? (
+        pending.length === 0 ? (
+          <EmptyState
+            icon={Headphones}
+            title="No tienes tareas pendientes"
+            description="¡Completa una clase para recibir tu primera tarea!"
+          />
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {pending.map(task => (
+              <PendingTaskCard key={task.id} task={task} onDone={handleMarkDone} />
+            ))}
+          </div>
+        )
+      ) : completed.length === 0 ? (
+        <EmptyState
+          icon={CheckCircle2}
+          title="Aún no completaste ninguna tarea"
+          description="Las tareas completadas aparecerán aquí."
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {completed.map(task => (
+            <CompletedTaskCard key={task.id} task={task} />
+          ))}
+        </div>
+      )}
+    </div>
+    </>
+  )
+}

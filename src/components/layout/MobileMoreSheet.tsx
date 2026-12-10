@@ -1,0 +1,139 @@
+import { useEffect } from 'react'
+import { useNavigate, NavLink } from 'react-router-dom'
+import {
+  BookOpen, Gamepad2, Headphones, TrendingUp, Award,
+  Settings, Map, LogOut, X,
+} from 'lucide-react'
+import { useAuth } from '../../contexts/AuthContext'
+
+interface MobileMoreSheetProps {
+  open: boolean
+  onClose: () => void
+}
+
+const gridItems = [
+  { to: '/palabras',     label: 'Palabras',     icon: BookOpen,    badge: 0 },
+  { to: '/juegos',       label: 'Juegos',        icon: Gamepad2,    badge: 0 },
+  { to: '/tareas',       label: 'Tareas',        icon: Headphones,  badge: 2 },
+  { to: '/progreso',     label: 'Progreso',      icon: TrendingUp,  badge: 0 },
+  { to: '/certificados', label: 'Certificados',  icon: Award,       badge: 0 },
+  { to: '/ajustes',      label: 'Ajustes',       icon: Settings,    badge: 0 },
+  { to: '/planes',       label: 'Planes',        icon: Map,         badge: 0 },
+]
+
+export default function MobileMoreSheet({ open, onClose }: MobileMoreSheetProps) {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  // Lock body scroll while sheet is open
+  useEffect(() => {
+    if (open) {
+      document.body.style.overflow = 'hidden'
+    } else {
+      document.body.style.overflow = ''
+    }
+    return () => { document.body.style.overflow = '' }
+  }, [open])
+
+  async function handleLogout() {
+    onClose()
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div
+        className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 lg:hidden ${
+          open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+        onClick={onClose}
+        aria-hidden="true"
+      />
+
+      {/* Sheet */}
+      <div
+        className={`
+          fixed bottom-0 inset-x-0 z-50 bg-white rounded-t-3xl shadow-2xl
+          transition-transform duration-300 ease-out lg:hidden
+          ${open ? 'translate-y-0' : 'translate-y-full'}
+        `}
+      >
+        {/* Handle bar */}
+        <div className="flex justify-center pt-3 pb-1">
+          <div className="w-10 h-1 rounded-full bg-night/15" />
+        </div>
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-ice">
+          <div className="flex items-center gap-2.5">
+            <span className="text-lg">🇬🇧</span>
+            <div>
+              <p className="text-sm font-semibold text-night">Inglés · A1</p>
+              <p className="text-xs text-night/40">Plan activo</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="flex items-center justify-center w-8 h-8 rounded-xl bg-ice text-night/50 hover:text-night transition-colors"
+            aria-label="Cerrar"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Grid of items */}
+        <div className="grid grid-cols-3 gap-3 px-5 py-5">
+          {gridItems.map(({ to, label, icon: Icon, badge }) => (
+            <NavLink
+              key={to}
+              to={to}
+              onClick={onClose}
+              className={({ isActive }) =>
+                `relative flex flex-col items-center gap-2 py-4 rounded-2xl transition-colors ${
+                  isActive ? 'bg-ice text-glacier' : 'bg-snow text-night/60 hover:bg-ice hover:text-night'
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Icon className={`w-6 h-6 ${isActive ? 'text-glacier' : ''}`} />
+                  <span className="text-xs font-medium text-center leading-tight">{label}</span>
+                  {badge > 0 && (
+                    <span className="absolute top-2 right-2 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-glacier text-white text-[10px] font-bold">
+                      {badge}
+                    </span>
+                  )}
+                </>
+              )}
+            </NavLink>
+          ))}
+        </div>
+
+        {/* Logout */}
+        <div className="px-5 pb-8">
+          <div className="flex items-center justify-between bg-snow rounded-2xl px-4 py-3">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-full bg-glacier/20 text-glacier flex items-center justify-center text-xs font-bold">
+                {user?.fullName
+                  ? user.fullName.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
+                  : '?'}
+              </div>
+              <span className="text-sm font-medium text-night truncate max-w-[160px]">
+                {user?.fullName ?? 'Usuario'}
+              </span>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-1.5 text-xs text-night/40 hover:text-night transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Salir</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
