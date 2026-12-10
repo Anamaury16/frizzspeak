@@ -4,15 +4,17 @@ import {
   Layers,
   BarChart2,
   Zap,
-  Volume2,
   CheckCircle2,
   Flame,
 } from 'lucide-react'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 import type { Flashcard, FlashcardDeck, SRSRating, WordType } from '../../types'
-import { getDueCards, getDecks, getStats, rateCard } from '../../services/flashcards'
+import { getDueCards, getDecks, getStats, rateCard, type ReviewStats } from '../../services/flashcards'
+import { describeInterval, nextSchedule } from '../../lib/srs'
+import { localDate } from '../../lib/dates'
 import SkeletonCard from '../../components/ui/SkeletonCard'
+import AudioPlayer from '../../components/ui/AudioPlayer'
 import EmptyState from '../../components/ui/EmptyState'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -24,31 +26,26 @@ type Tab = 'sesion' | 'mazos' | 'estadisticas'
 const RATING_CONFIG: {
   rating: SRSRating
   label: string
-  sublabel: string
   className: string
 }[] = [
   {
     rating: 'again',
     label: 'Otra vez',
-    sublabel: 'en 1 min',
     className: 'bg-error/10 text-error border border-error/30 hover:bg-error/20',
   },
   {
     rating: 'hard',
     label: 'Difícil',
-    sublabel: 'en 1 día',
     className: 'bg-warning/10 text-warning border border-warning/30 hover:bg-warning/20',
   },
   {
     rating: 'good',
     label: 'Bien',
-    sublabel: 'en 6 días',
     className: 'bg-glacier/10 text-glacier border border-glacier/30 hover:bg-glacier/20',
   },
   {
     rating: 'easy',
     label: 'Fácil',
-    sublabel: 'en 21 días',
     className: 'bg-success/10 text-success border border-success/30 hover:bg-success/20',
   },
 ]
@@ -123,6 +120,7 @@ function SessionScreen({ cards, isFreePractice = false, onComplete }: SessionPro
   const [isFlipped, setIsFlipped] = useState(false)
   const [correctCount, setCorrectCount] = useState(0)
   const [rating, setRating] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
 
   const card = cards[current]
 
@@ -135,10 +133,14 @@ function SessionScreen({ cards, isFreePractice = false, onComplete }: SessionPro
     setRating(true)
     try {
       if (!isFreePractice) {
-        await rateCard(card.id, r)
+        await rateCard(card, r)
       }
+      setSaveFailed(false)
     } catch (e) {
       console.error(e)
+      setSaveFailed(true)
+      setRating(false)
+      return
     }
     const isCorrect = r === 'good' || r === 'easy'
     const newCorrect = correctCount + (isCorrect ? 1 : 0)
@@ -183,16 +185,18 @@ function SessionScreen({ cards, isFreePractice = false, onComplete }: SessionPro
       <FlashcardView card={card} isFlipped={isFlipped} onFlip={handleFlip} />
 
       {/* Audio */}
-      {isFlipped && card.audioUrl && (
-        <button className="flex items-center gap-2 text-glacier text-sm font-medium mx-auto focus:outline-none focus:ring-2 focus:ring-glacier/50 px-3 py-1.5 rounded-xl hover:bg-glacier/5 transition-colors">
-          <Volume2 className="w-4 h-4" />
-          Escuchar pronunciación
-        </button>
+      {isFlipped && (
+        <div className="flex justify-center">
+          <AudioPlayer key={card.id} text={card.word.word} label="Escuchar pronunciación" compact />
+        </div>
       )}
 
       {/* Rating buttons */}
       {isFlipped && (
         <div>
+          {saveFailed && (
+            <p className="text-center text-sm text-error mb-2">No pudimos guardar tu respuesta. Inténtalo de nuevo.</p>
+          )}
           <p className="text-center text-xs text-night/50 mb-3 font-medium">¿Qué tan bien lo recordaste?</p>
           <div className="grid grid-cols-4 gap-2">
             {RATING_CONFIG.map(cfg => (
@@ -203,7 +207,11 @@ function SessionScreen({ cards, isFreePractice = false, onComplete }: SessionPro
                 className={`flex flex-col items-center gap-0.5 px-2 py-2.5 rounded-xl text-center transition-all focus:outline-none focus:ring-2 focus:ring-glacier/50 ${cfg.className} ${rating ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 <span className="text-sm font-semibold">{cfg.label}</span>
-                <span className="text-[10px] opacity-70">{cfg.sublabel}</span>
+                {!isFreePractice && (
+                  <span className="text-[10px] opacity-70">
+                    {describeInterval(nextSchedule(cfg.rating, card).interval)}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -273,9 +281,10 @@ type SessionState = 'idle' | 'playing' | 'done'
 interface SesionTabProps {
   dueCards: Flashcard[]
   loading: boolean
+  onFinished: () => void
 }
 
-function SesionTab({ dueCards, loading }: SesionTabProps) {
+function SesionTab({ dueCards, loading, onFinished }: SesionTabProps) {
   const [sessionState, setSessionState] = useState<SessionState>('idle')
   const [sessionCards, setSessionCards] = useState<Flashcard[]>([])
   const [result, setResult] = useState<{ correct: number; total: number } | null>(null)
@@ -294,6 +303,7 @@ function SesionTab({ dueCards, loading }: SesionTabProps) {
   function handleComplete(correct: number, totalCards: number) {
     setResult({ correct, total: totalCards })
     setSessionState('done')
+    onFinished()
   }
 
   function handleBack() {
@@ -334,7 +344,7 @@ function SesionTab({ dueCards, loading }: SesionTabProps) {
       <EmptyState
         icon={CheckCircle2}
         title="¡Sin pendientes hoy!"
-        description="No tienes tarjetas para repasar hoy. ¡Genial! Vuelve mañana o practica libremente."
+        description="Las palabras de tus clases aparecen aquí cuando toca repasarlas. También puedes practicar desde Mis mazos."
       />
     )
   }
@@ -500,16 +510,8 @@ function MazosTab({ decks, loading }: MazosTabProps) {
 
 // ─── Stats tab ────────────────────────────────────────────────────────────────
 
-interface StatsData {
-  new: number
-  learning: number
-  mastered: number
-  accuracy: number
-  forecast: { date: string; count: number }[]
-}
-
 interface StatsTabProps {
-  stats: StatsData | null
+  stats: ReviewStats | null
   loading: boolean
 }
 
@@ -523,7 +525,7 @@ function StatsTab({ stats, loading }: StatsTabProps) {
     )
   }
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = localDate()
   const maxCount = Math.max(...stats.forecast.map(f => f.count), 1)
 
   return (
@@ -545,13 +547,15 @@ function StatsTab({ stats, loading }: StatsTabProps) {
             <p className="text-xs text-night/50">Dominadas</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 px-3 py-2.5 bg-ice rounded-xl">
-          <Flame className="w-4 h-4 text-glacier flex-shrink-0" />
-          <span className="text-sm text-night/70">
-            Precisión global:{' '}
-            <span className="font-semibold text-glacier">{stats.accuracy}%</span>
-          </span>
-        </div>
+        {stats.accuracy !== null && (
+          <div className="flex items-center gap-2 px-3 py-2.5 bg-ice rounded-xl">
+            <Flame className="w-4 h-4 text-glacier flex-shrink-0" />
+            <span className="text-sm text-night/70">
+              Recordadas en el último repaso:{' '}
+              <span className="font-semibold text-glacier">{stats.accuracy}%</span>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* 7-day forecast */}
@@ -587,44 +591,32 @@ function StatsTab({ stats, loading }: StatsTabProps) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function RepasoPage() {
-  const { enrollmentId } = useAuth()
+  const { id: enrollmentId } = useEnrollment()
   const [activeTab, setActiveTab] = useState<Tab>('sesion')
   const [dueCards, setDueCards] = useState<Flashcard[]>([])
   const [decks, setDecks] = useState<FlashcardDeck[]>([])
-  const [stats, setStats] = useState<StatsData | null>(null)
-  const [loadingCards, setLoadingCards] = useState(true)
-  const [loadingDecks, setLoadingDecks] = useState(true)
-  const [loadingStats, setLoadingStats] = useState(true)
+  const [stats, setStats] = useState<ReviewStats | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
-  // Load due cards
-  useEffect(() => {
-    let cancelled = false
-    getDueCards(enrollmentId ?? 'enr-1')
-      .then(cards => { if (!cancelled) setDueCards(cards) })
-      .catch(console.error)
-      .finally(() => { if (!cancelled) setLoadingCards(false) })
-    return () => { cancelled = true }
+  const load = useCallback(async () => {
+    try {
+      const [cards, deckList, reviewStats] = await Promise.all([
+        getDueCards(enrollmentId), getDecks(enrollmentId), getStats(enrollmentId),
+      ])
+      setDueCards(cards)
+      setDecks(deckList)
+      setStats(reviewStats)
+      setFailed(false)
+    } catch (err) {
+      console.error(err)
+      setFailed(true)
+    } finally {
+      setLoading(false)
+    }
   }, [enrollmentId])
 
-  // Load decks
-  useEffect(() => {
-    let cancelled = false
-    getDecks(enrollmentId ?? 'enr-1')
-      .then(d => { if (!cancelled) setDecks(d) })
-      .catch(console.error)
-      .finally(() => { if (!cancelled) setLoadingDecks(false) })
-    return () => { cancelled = true }
-  }, [enrollmentId])
-
-  // Load stats
-  useEffect(() => {
-    let cancelled = false
-    getStats(enrollmentId ?? 'enr-1')
-      .then(s => { if (!cancelled) setStats(s) })
-      .catch(console.error)
-      .finally(() => { if (!cancelled) setLoadingStats(false) })
-    return () => { cancelled = true }
-  }, [enrollmentId])
+  useEffect(() => { void load() }, [load])
 
   const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: 'sesion', label: 'Sesión de hoy', icon: <Zap className="w-4 h-4" /> },
@@ -654,15 +646,21 @@ export default function RepasoPage() {
           ))}
         </div>
 
+        {failed && (
+          <p className="text-sm text-error bg-error/10 rounded-2xl p-4 mb-4">
+            No pudimos cargar tu repaso. Revisa tu conexión y recarga la página.
+          </p>
+        )}
+
         {/* Tab content */}
-        {activeTab === 'sesion' && (
-          <SesionTab dueCards={dueCards} loading={loadingCards} />
+        {!failed && activeTab === 'sesion' && (
+          <SesionTab dueCards={dueCards} loading={loading} onFinished={() => void load()} />
         )}
-        {activeTab === 'mazos' && (
-          <MazosTab decks={decks} loading={loadingDecks} />
+        {!failed && activeTab === 'mazos' && (
+          <MazosTab decks={decks} loading={loading} />
         )}
-        {activeTab === 'estadisticas' && (
-          <StatsTab stats={stats} loading={loadingStats} />
+        {!failed && activeTab === 'estadisticas' && (
+          <StatsTab stats={stats} loading={loading} />
         )}
       </div>
     </>

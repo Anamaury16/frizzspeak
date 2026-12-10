@@ -1,104 +1,89 @@
-import type { Word, WordType, CEFRLevel, WordStatus, SavedWord } from '../../types'
-import { allWords, savedWordsEnr1 } from './mockData'
+import { supabase } from '../../lib/supabase'
+import type { Word, WordStatus } from '../../types'
+import { allWords } from './mockData'
 
-const delay = (ms = 300) => new Promise<void>(r => setTimeout(r, ms))
+// El catálogo básico es estático; las palabras que genera la IA se guardan por
+// usuario, con su contenido, en word_status_records.
 
-// Track saved words per enrollment in memory (simulates DB)
-const savedWordStore: Record<string, SavedWord[]> = {
-  'enr-1': [...savedWordsEnr1],
-  'enr-2': [],
+const catalog = new Map(allWords.map(w => [w.id, w]))
+
+/** Id estable a partir del texto, para que la misma palabra no se guarde dos veces. */
+export function wordIdFor(text: string): string {
+  const clean = text.toLowerCase().trim()
+  const known = allWords.find(w => w.word.toLowerCase() === clean)
+  return known?.id ?? `ai-${clean.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
 }
 
-// Simulate word status per enrollment
-const wordStatusMap: Record<string, Record<string, WordStatus>> = {
-  'enr-1': {
-    'w-001': 'mastered',
-    'w-002': 'mastered',
-    'w-003': 'learning',
-    'w-004': 'mastered',
-    'w-005': 'learning',
-    'w-006': 'learning',
-    'w-007': 'mastered',
-    'w-008': 'mastered',
-    'w-009': 'new',
-    'w-010': 'learning',
-    'w-011': 'learning',
-    'w-012': 'new',
-  },
+export interface LearnedWord {
+  word: Word
+  status: WordStatus
+  saved: boolean
+  nextReviewAt?: string
 }
 
-function getWordStatus(enrollmentId: string, wordId: string): WordStatus {
-  return wordStatusMap[enrollmentId]?.[wordId] ?? 'new'
+interface WordRow {
+  word_id: string
+  status: WordStatus
+  next_review_at: string
+  word_data: Word | null
 }
 
-export async function getWords(
-  enrollmentId: string,
-  filters?: {
-    type?: WordType
-    level?: CEFRLevel
-    status?: WordStatus
-    search?: string
-  },
-): Promise<Word[]> {
-  await delay(300)
-
-  let result = [...allWords]
-
-  if (filters?.type) {
-    result = result.filter(w => w.type === filters.type)
-  }
-  if (filters?.level) {
-    result = result.filter(w => w.level === filters.level)
-  }
-  if (filters?.status) {
-    result = result.filter(w => getWordStatus(enrollmentId, w.id) === filters.status)
-  }
-  if (filters?.search) {
-    const q = filters.search.toLowerCase()
-    result = result.filter(
-      w =>
-        w.word.toLowerCase().includes(q) ||
-        w.translation.toLowerCase().includes(q) ||
-        w.exampleSentence.toLowerCase().includes(q),
-    )
-  }
-
-  return result
+/** El contenido guardado manda; si falta, se usa el del catálogo. */
+export function resolveWord(row: { word_id: string; word_data: Word | null }): Word | null {
+  return row.word_data ?? catalog.get(row.word_id) ?? null
 }
 
-export async function getWord(wordId: string): Promise<Word | null> {
-  await delay(150)
-  return allWords.find(w => w.id === wordId) ?? null
+/** Catálogo completo más las palabras propias, con su estado de aprendizaje. */
+export async function getWords(enrollmentId: string): Promise<LearnedWord[]> {
+  const { data, error } = await supabase
+    .from('word_status_records')
+    .select('word_id, status, next_review_at, word_data')
+    .eq('enrollment_id', enrollmentId)
+    .order('saved_at', { ascending: false })
+  if (error) throw new Error(error.message)
+
+  const rows = (data ?? []) as WordRow[]
+  const savedIds = new Set(rows.map(r => r.word_id))
+  const mine = rows.flatMap((row): LearnedWord[] => {
+    const word = resolveWord(row)
+    return word ? [{ word, status: row.status, saved: true, nextReviewAt: row.next_review_at }] : []
+  })
+  const rest = allWords
+    .filter(w => !savedIds.has(w.id))
+    .map((word): LearnedWord => ({ word, status: 'new', saved: false }))
+  return [...mine, ...rest]
 }
 
-export async function getSavedWords(enrollmentId: string): Promise<SavedWord[]> {
-  await delay(250)
-  return savedWordStore[enrollmentId] ?? []
+export async function getWord(enrollmentId: string, wordId: string): Promise<LearnedWord | null> {
+  const { data, error } = await supabase
+    .from('word_status_records')
+    .select('word_id, status, next_review_at, word_data')
+    .eq('enrollment_id', enrollmentId)
+    .eq('word_id', wordId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+
+  const row = data as WordRow | null
+  const word = row ? resolveWord(row) : catalog.get(wordId)
+  if (!word) return null
+  return { word, status: row?.status ?? 'new', saved: row !== null, nextReviewAt: row?.next_review_at }
 }
 
-export async function saveWord(enrollmentId: string, wordId: string): Promise<SavedWord> {
-  await delay(200)
+/** Guarda palabras y las agrega al repaso. Las que ya estaban conservan su avance. */
+export async function saveWords(enrollmentId: string, words: Word[]): Promise<void> {
+  const unique = [...new Map(words.map(w => [w.id, w])).values()]
+  if (unique.length === 0) return
+  const options = { onConflict: 'enrollment_id,word_id', ignoreDuplicates: true }
 
-  const word = allWords.find(w => w.id === wordId)
-  if (!word) throw new Error(`Word ${wordId} not found`)
+  const { error } = await supabase.from('word_status_records').upsert(
+    unique.map(w => ({ enrollment_id: enrollmentId, word_id: w.id, word_data: w })),
+    options,
+  )
+  if (error) throw new Error(error.message)
 
-  const existing = (savedWordStore[enrollmentId] ?? []).find(sw => sw.wordId === wordId)
-  if (existing) return existing
-
-  const now = new Date().toISOString()
-  const newSaved: SavedWord = {
-    id: `sw-${Date.now()}`,
-    enrollmentId,
-    wordId,
-    word,
-    savedAt: now,
-    nextReviewAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-    reviewCount: 0,
-    confidence: 1,
-  }
-
-  if (!savedWordStore[enrollmentId]) savedWordStore[enrollmentId] = []
-  savedWordStore[enrollmentId].push(newSaved)
-
-  return newSaved
+  const { error: cardError } = await supabase.from('flashcard_progress').upsert(
+    unique.map(w => ({ enrollment_id: enrollmentId, word_id: w.id, interval_days: 0 })),
+    options,
+  )
+  if (cardError) throw new Error(cardError.message)
 }

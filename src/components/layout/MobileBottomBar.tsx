@@ -2,21 +2,18 @@ import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { Home, Map, Layers, NotebookPen, MoreHorizontal } from 'lucide-react'
 import MobileMoreSheet from './MobileMoreSheet'
-
-const PENDING_FLASHCARDS = 13
-const PENDING_TASKS = 2
-
-// "Más" has nested pending items
-const moreBadge = PENDING_TASKS > 0 ? PENDING_TASKS : 0
+import type { PendingCounts } from './usePendingCounts'
 
 const mainItems = [
-  { to: '/',       label: 'Inicio',  icon: Home,        badge: 0,                 end: true },
-  { to: '/ruta',   label: 'Mi ruta', icon: Map,         badge: 0,                 end: false },
-  { to: '/repaso', label: 'Repaso',  icon: Layers,      badge: PENDING_FLASHCARDS, end: false },
-  { to: '/notas',  label: 'Notas',   icon: NotebookPen, badge: 0,                 end: false },
+  { to: '/',       label: 'Inicio',  icon: Home, end: true },
+  { to: '/ruta',   label: 'Mi ruta', icon: Map, end: false },
+  { to: '/repaso', label: 'Repaso',  icon: Layers, end: false },
+  { to: '/notas',  label: 'Notas',   icon: NotebookPen, end: false },
 ]
 
-export default function MobileBottomBar() {
+export default function MobileBottomBar({ pending }: { pending: PendingCounts }) {
+  // "Más" agrupa las tareas pendientes
+  const moreBadge = pending.tasks
   const [sheetOpen, setSheetOpen] = useState(false)
 
   return (
@@ -27,7 +24,9 @@ export default function MobileBottomBar() {
       >
         <div className="flex" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
 
-          {mainItems.map(({ to, label, icon: Icon, badge, end }) => (
+          {mainItems.map(({ to, label, icon: Icon, end }) => {
+            const badge = to === '/repaso' ? pending.flashcards : 0
+            return (
             <NavLink
               key={to}
               to={to}
@@ -54,7 +53,8 @@ export default function MobileBottomBar() {
                 </>
               )}
             </NavLink>
-          ))}
+            )
+          })}
 
           {/* "Más" button */}
           <button
@@ -79,7 +79,7 @@ export default function MobileBottomBar() {
         </div>
       </nav>
 
-      <MobileMoreSheet open={sheetOpen} onClose={() => setSheetOpen(false)} />
+      <MobileMoreSheet pendingTasks={pending.tasks} open={sheetOpen} onClose={() => setSheetOpen(false)} />
     </>
   )
 }

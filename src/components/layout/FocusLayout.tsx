@@ -17,9 +17,11 @@ export default function FocusLayout() {
  * Lo usan ClasePage y ExamenPage directamente.
  */
 export function ExitConfirmModal({
+  message = 'Los bloques que completaste quedan guardados.',
   onCancel,
   onConfirm,
 }: {
+  message?: string
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -36,7 +38,7 @@ export function ExitConfirmModal({
             ¿Seguro que quieres salir?
           </h2>
           <p className="text-sm text-night/60 leading-relaxed">
-            Tu progreso se guardará hasta aquí.
+            {message}
           </p>
           <div className="flex gap-3 pt-1">
             <button

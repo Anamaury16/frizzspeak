@@ -1,7 +1,6 @@
 import { supabase } from '../../lib/supabase'
-import type { Certificate, CEFRLevel, Language, ExamSection } from '../../types'
-
-const LEVELS: (CEFRLevel | 'final')[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'final']
+import type { Certificate, CEFRLevel, Enrollment, Language, ExamSection } from '../../types'
+import { getModule, LEVELS, moduleIdFor } from '../curriculum'
 
 function mapCert(row: Record<string, unknown>): Certificate {
   return {
@@ -37,37 +36,33 @@ export async function getCertificate(certificateId: string): Promise<Certificate
 }
 
 export async function getAvailableLevels(
-  enrollmentId: string,
+  enrollment: Enrollment,
 ): Promise<{ level: CEFRLevel | 'final'; status: 'earned' | 'available' | 'locked'; blockers?: string[] }[]> {
-  const [{ data: certs }, { data: modProgress }] = await Promise.all([
-    supabase.from('certificates').select('level').eq('enrollment_id', enrollmentId),
-    supabase.from('module_progress').select('module_id, status').eq('enrollment_id', enrollmentId),
+  const [certs, days] = await Promise.all([
+    supabase.from('certificates').select('level').eq('enrollment_id', enrollment.id),
+    supabase.from('day_progress').select('module_id').eq('enrollment_id', enrollment.id).eq('status', 'completed'),
   ])
+  if (certs.error) throw new Error(certs.error.message)
+  if (days.error) throw new Error(days.error.message)
 
-  const earnedLevels = new Set((certs ?? []).map(c => c.level))
-  const moduleStatusMap: Record<string, string> = {}
-  for (const m of modProgress ?? []) moduleStatusMap[m.module_id] = m.status
+  const earned = new Set((certs.data ?? []).map(c => c.level as string))
+  const currentIndex = LEVELS.indexOf(enrollment.currentLevel)
 
-  return LEVELS.map((level, i) => {
-    if (earnedLevels.has(level)) return { level, status: 'earned' as const }
-
-    const moduleId = level === 'final' ? 'mod-c1' : `mod-${level.toLowerCase()}`
-    const modSt = moduleStatusMap[moduleId]
-
-    if (modSt === 'completed') {
-      return { level, status: 'available' as const }
+  const levels = LEVELS.map((level, i) => {
+    if (earned.has(level)) return { level, status: 'earned' as const }
+    if (i > currentIndex) {
+      return { level, status: 'locked' as const, blockers: [`Primero aprueba el nivel ${LEVELS[i - 1]}`] }
     }
-
-    const prevLevel = i > 0 ? LEVELS[i - 1] : null
-    const prevModuleId = prevLevel ? (prevLevel === 'final' ? 'mod-c1' : `mod-${prevLevel.toString().toLowerCase()}`) : null
-    const prevCompleted = !prevModuleId || moduleStatusMap[prevModuleId] === 'completed'
-
-    return {
-      level,
-      status: 'locked' as const,
-      blockers: prevCompleted
-        ? ['Completa todos los días del módulo', 'Mantén el repaso al día']
-        : [`Primero completa el nivel ${prevLevel}`],
-    }
+    const total = getModule(moduleIdFor(level))?.totalDays ?? 0
+    const done = (days.data ?? []).filter(d => d.module_id === moduleIdFor(level)).length
+    return done >= total
+      ? { level, status: 'available' as const, blockers: ['Ya puedes presentar el examen desde Mi ruta'] }
+      : { level, status: 'locked' as const, blockers: [`Completa los ${total} días del nivel (llevas ${done})`, 'Aprueba el examen de nivel'] }
   })
+  return [
+    ...levels,
+    earned.has('final')
+      ? { level: 'final' as const, status: 'earned' as const }
+      : { level: 'final' as const, status: 'locked' as const, blockers: ['Aprueba el examen de C1'] },
+  ]
 }

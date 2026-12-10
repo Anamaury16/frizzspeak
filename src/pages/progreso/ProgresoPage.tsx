@@ -17,14 +17,17 @@ import {
   getStudySessions,
   getErrorPatterns,
   getQuizHistory,
+  getModuleProgress,
+  expectedDay as plannedDay,
+  MODE_LABELS,
 } from '../../services/progress'
-import { getCurrentEnrollment } from '../../services/user'
+import { moduleIdFor } from '../../services/curriculum'
+import { localDate } from '../../lib/dates'
 import type { EnrollmentStats, SkillProgress, StudySession, ErrorPattern } from '../../types'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
-const USER_ID = 'user-1'
-const TODAY = new Date().toISOString().slice(0, 10)
+const TODAY = localDate()
 
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr + 'T00:00:00')
@@ -47,7 +50,7 @@ const SKILL_COLORS: Record<string, string> = {
 
 export default function ProgresoPage() {
   const navigate = useNavigate()
-  const { enrollmentId } = useAuth()
+  const enrollment = useEnrollment()
 
   const [stats, setStats] = useState<EnrollmentStats | null>(null)
   const [skills, setSkills] = useState<SkillProgress[]>([])
@@ -56,41 +59,35 @@ export default function ProgresoPage() {
   const [quizHistory, setQuizHistory] = useState<
     { date: string; dayTitle: string; score: number; passed: boolean; attempts: number }[]
   >([])
-  const [enrollment, setEnrollment] = useState<{
-    studyMode: string
-    currentDayNumber: number
-  } | null>(null)
+  const [levelStart, setLevelStart] = useState(enrollment.startedAt)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
+    let cancelled = false
     Promise.all([
-      getEnrollmentStats(enrollmentId ?? 'enr-1'),
-      getSkills(enrollmentId ?? 'enr-1'),
-      getStudySessions(enrollmentId ?? 'enr-1', 7),
-      getErrorPatterns(enrollmentId ?? 'enr-1'),
-      getQuizHistory(enrollmentId ?? 'enr-1'),
-      getCurrentEnrollment(USER_ID),
-    ]).then(([s, sk, ss, ep, qh, enr]) => {
+      getEnrollmentStats(enrollment.id),
+      getSkills(enrollment.id),
+      getStudySessions(enrollment.id, 7),
+      getErrorPatterns(enrollment.id),
+      getQuizHistory(enrollment.id),
+      getModuleProgress(enrollment, moduleIdFor(enrollment.currentLevel)),
+    ]).then(([s, sk, ss, ep, qh, mod]) => {
+      if (cancelled) return
       setStats(s)
       setSkills(sk)
       setSessions(ss)
       setErrors(ep)
       setQuizHistory(qh)
-      if (enr) {
-        setEnrollment({ studyMode: enr.studyMode, currentDayNumber: enr.currentDayNumber })
-      }
-      setLoading(false)
-    })
-  }, [])
+      setLevelStart(mod?.unlockedAt ?? enrollment.startedAt)
+    }).catch(err => {
+      console.error(err)
+      if (!cancelled) setFailed(true)
+    }).finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [enrollment])
 
-  const modeLabel: Record<string, string> = {
-    intensive: 'Intensiva',
-    semi_intensive: 'Semi-intensiva',
-    extended: 'Extendida',
-  }
-
-  // Expected day based on start date (simplistic: days since enr-1 started)
-  const expectedDay = enrollment?.currentDayNumber ?? 1
+  const expectedDay = plannedDay(levelStart, enrollment.studyMode)
 
   if (loading) {
     return (
@@ -110,6 +107,12 @@ export default function ProgresoPage() {
     <>
     <PageHeader title="Mi progreso" />
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 pb-24 space-y-5">
+
+      {failed && (
+        <p className="text-sm text-error bg-error/10 rounded-2xl p-4">
+          No pudimos cargar tu progreso. Revisa tu conexión y recarga la página.
+        </p>
+      )}
 
       {/* ── Stats row ──────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -153,6 +156,11 @@ export default function ProgresoPage() {
 
         <div className="bg-white rounded-2xl p-5 border border-ice shadow-sm">
           <h2 className="font-heading text-base font-bold text-night mb-4">Mis habilidades</h2>
+          {skills.length === 0 && (
+            <p className="text-night/40 text-sm text-center py-6">
+              Verás tus habilidades cuando presentes tu primer examen de nivel.
+            </p>
+          )}
           <div className="flex flex-col gap-3">
             {skills.map((s) => (
               <div key={s.skill}>
@@ -243,7 +251,7 @@ export default function ProgresoPage() {
                   <th className="pb-2 pr-3 font-semibold hidden sm:table-cell">Día</th>
                   <th className="pb-2 pr-3 font-semibold">Nota</th>
                   <th className="pb-2 pr-3 font-semibold">Estado</th>
-                  <th className="pb-2 font-semibold">Intentos</th>
+                  <th className="pb-2 font-semibold">Intento</th>
                 </tr>
               </thead>
               <tbody>
@@ -310,10 +318,13 @@ export default function ProgresoPage() {
                     </div>
                     <p className="text-xs text-night/50 mb-3 italic">{err.example}</p>
                     <button
-                      onClick={() => navigate('/repaso')}
+                      onClick={() => {
+                        const [, level, day] = err.dayId.split('-')
+                        navigate(`/ruta/${level}/dia/${day}`)
+                      }}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-glacier hover:text-glacier/80 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 rounded-lg px-1 -ml-1"
                     >
-                      Practicar estos errores
+                      Repasar este día
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -325,7 +336,6 @@ export default function ProgresoPage() {
       </div>
 
       {/* ── Comparación con el plan ────────────────────────────────── */}
-      {enrollment && (
         <div className="bg-white rounded-2xl p-5 border border-ice shadow-sm">
           <h2 className="font-heading text-base font-bold text-night mb-4">
             Comparación con tu plan
@@ -333,7 +343,7 @@ export default function ProgresoPage() {
           <div className="flex items-center gap-3 mb-4">
             <span className="text-sm text-night/60">Modalidad:</span>
             <span className="text-sm font-semibold text-night">
-              {modeLabel[enrollment.studyMode] ?? enrollment.studyMode}
+              {MODE_LABELS[enrollment.studyMode]} · {enrollment.currentLevel}
             </span>
           </div>
           <p className="text-sm text-night/70 mb-3">
@@ -375,7 +385,6 @@ export default function ProgresoPage() {
             </div>
           </div>
         </div>
-      )}
     </div>
     </>
   )

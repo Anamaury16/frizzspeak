@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Outlet } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import MobileBottomBar from './MobileBottomBar'
+import { usePendingCounts } from './usePendingCounts'
 
 /**
  * Listen to the sidebar collapsed state via a custom storage event
@@ -36,16 +37,17 @@ function useSidebarCollapsed() {
 
 export default function AppLayout() {
   const sidebarCollapsed = useSidebarCollapsed()
+  const pending = usePendingCounts()
 
   return (
     <div className="min-h-screen flex" style={{ background: '#F4F6FF' }}>
 
       {/* Desktop sidebar — fixed, hidden on mobile */}
-      <Sidebar />
+      <Sidebar pending={pending} />
 
       {/* Main content — shifts right to clear the fixed sidebar on desktop */}
       <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-200 ${
+        className={`flex-1 min-w-0 flex flex-col min-h-screen transition-all duration-200 ${
           sidebarCollapsed ? 'lg:ml-16' : 'lg:ml-64'
         }`}
       >
@@ -55,7 +57,7 @@ export default function AppLayout() {
       </div>
 
       {/* Mobile bottom navigation bar */}
-      <MobileBottomBar />
+      <MobileBottomBar pending={pending} />
 
     </div>
   )

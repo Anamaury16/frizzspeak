@@ -11,12 +11,13 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import type { Day, ContentStatus, ModuleProgress } from '../../types'
-import { getDay, getDayStatus } from '../../services/curriculum'
+import { getDay } from '../../services/curriculum'
+import { WORDS_PER_BLOCK } from '../../lib/ai/blockContent'
 import { getModuleProgress } from '../../services/progress'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Helper: estimated minutes ────────────────────────────────────────────────
 
@@ -24,15 +25,9 @@ function getTotalMinutes(day: Day): number {
   return day.blocks.reduce((acc, b) => acc + b.estimatedMinutes, 0)
 }
 
+/** Palabras que genera la IA en cada bloque de vocabulario. */
 function getWordCount(day: Day): number {
-  let count = 0
-  for (const block of day.blocks) {
-    const c = block.content
-    if (c.type === 'vocabulary' || c.type === 'phrasal_verbs') {
-      count += c.words.length
-    }
-  }
-  return count
+  return day.blocks.filter(b => b.type === 'vocabulary' || b.type === 'phrasal_verbs').length * WORDS_PER_BLOCK
 }
 
 // ─── Quiz Result Banner ───────────────────────────────────────────────────────
@@ -142,41 +137,22 @@ function CTAButton({ status, modulo, dia }: CTAButtonProps) {
 export default function DayDetailPage() {
   const { modulo = '', dia = '' } = useParams<{ modulo: string; dia: string }>()
   const navigate = useNavigate()
-  const { enrollmentId } = useAuth()
-
-  const [day, setDay] = useState<Day | null | undefined>(undefined) // undefined=loading, null=not found
-  const [status, setStatus] = useState<ContentStatus>('locked')
-  const [progress, setProgress] = useState<ModuleProgress | null>(null)
-  const [loading, setLoading] = useState(true)
+  const enrollment = useEnrollment()
 
   const dayId = `day-${modulo}-${dia}`
-  const moduleId = `mod-${modulo}`
+  const day = getDay(dayId)
+  const [progress, setProgress] = useState<ModuleProgress | null>(null)
+  const [loading, setLoading] = useState(true)
+  const status = progress?.dayProgress[dayId]?.status ?? 'locked'
 
   useEffect(() => {
     let cancelled = false
-
-    async function load() {
-      try {
-        const [d, s, p] = await Promise.all([
-          getDay(dayId),
-          getDayStatus(enrollmentId ?? 'enr-1', dayId),
-          getModuleProgress(enrollmentId ?? 'enr-1', moduleId),
-        ])
-        if (cancelled) return
-        setDay(d)
-        setStatus(s)
-        setProgress(p)
-      } catch (err) {
-        console.error(err)
-        if (!cancelled) setDay(null)
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }
-
-    load()
+    getModuleProgress(enrollment, `mod-${modulo}`)
+      .then(p => { if (!cancelled) setProgress(p) })
+      .catch(console.error)
+      .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [dayId, moduleId])
+  }, [enrollment, modulo])
 
   // Loading
   if (loading) {

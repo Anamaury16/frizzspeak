@@ -4,25 +4,27 @@ import {
   BookOpen, Gamepad2, Headphones, TrendingUp, Award,
   Settings, Map, LogOut, X,
 } from 'lucide-react'
-import { useAuth } from '../../contexts/AuthContext'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 
 interface MobileMoreSheetProps {
   open: boolean
+  pendingTasks: number
   onClose: () => void
 }
 
 const gridItems = [
-  { to: '/palabras',     label: 'Palabras',     icon: BookOpen,    badge: 0 },
-  { to: '/juegos',       label: 'Juegos',        icon: Gamepad2,    badge: 0 },
-  { to: '/tareas',       label: 'Tareas',        icon: Headphones,  badge: 2 },
-  { to: '/progreso',     label: 'Progreso',      icon: TrendingUp,  badge: 0 },
-  { to: '/certificados', label: 'Certificados',  icon: Award,       badge: 0 },
-  { to: '/ajustes',      label: 'Ajustes',       icon: Settings,    badge: 0 },
-  { to: '/planes',       label: 'Planes',        icon: Map,         badge: 0 },
+  { to: '/palabras',     label: 'Palabras',     icon: BookOpen },
+  { to: '/juegos',       label: 'Juegos',        icon: Gamepad2 },
+  { to: '/tareas',       label: 'Tareas',        icon: Headphones },
+  { to: '/progreso',     label: 'Progreso',      icon: TrendingUp },
+  { to: '/certificados', label: 'Certificados',  icon: Award },
+  { to: '/ajustes',      label: 'Ajustes',       icon: Settings },
+  { to: '/planes',       label: 'Planes',        icon: Map },
 ]
 
-export default function MobileMoreSheet({ open, onClose }: MobileMoreSheetProps) {
+export default function MobileMoreSheet({ open, pendingTasks, onClose }: MobileMoreSheetProps) {
   const { user, logout } = useAuth()
+  const { currentLevel } = useEnrollment()
   const navigate = useNavigate()
 
   // Lock body scroll while sheet is open
@@ -70,7 +72,7 @@ export default function MobileMoreSheet({ open, onClose }: MobileMoreSheetProps)
           <div className="flex items-center gap-2.5">
             <span className="text-lg">🇬🇧</span>
             <div>
-              <p className="text-sm font-semibold text-night">Inglés · A1</p>
+              <p className="text-sm font-semibold text-night">Inglés · {currentLevel}</p>
               <p className="text-xs text-night/40">Plan activo</p>
             </div>
           </div>
@@ -85,7 +87,9 @@ export default function MobileMoreSheet({ open, onClose }: MobileMoreSheetProps)
 
         {/* Grid of items */}
         <div className="grid grid-cols-3 gap-3 px-5 py-5">
-          {gridItems.map(({ to, label, icon: Icon, badge }) => (
+          {gridItems.map(({ to, label, icon: Icon }) => {
+            const badge = to === '/tareas' ? pendingTasks : 0
+            return (
             <NavLink
               key={to}
               to={to}
@@ -108,7 +112,8 @@ export default function MobileMoreSheet({ open, onClose }: MobileMoreSheetProps)
                 </>
               )}
             </NavLink>
-          ))}
+            )
+          })}
         </div>
 
         {/* Logout */}

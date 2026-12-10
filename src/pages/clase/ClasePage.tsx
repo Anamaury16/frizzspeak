@@ -6,7 +6,6 @@ import {
   Pause,
   Play,
   ChevronRight,
-  Volume2,
   BookOpen,
   Send,
   RotateCcw,
@@ -17,10 +16,17 @@ import {
 import { ExitConfirmModal } from '../../components/layout/FocusLayout'
 import AudioPlayer from '../../components/ui/AudioPlayer'
 import { useToast } from '../../contexts/ToastContext'
-import { useAuth } from '../../contexts/AuthContext'
-import { getWords } from '../../services/words'
-import { getDay, completeDay } from '../../services/curriculum'
-import type { Word, Day, CEFRLevel } from '../../types'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
+import { saveWords, wordIdFor } from '../../services/words'
+import { getDueCards, rateCard } from '../../services/flashcards'
+import { describeInterval, nextSchedule } from '../../lib/srs'
+import { getDay } from '../../services/curriculum'
+import {
+  completeDay, getModuleProgress, logStudyMinutes, QUIZ_PASSING_SCORE, saveBlockProgress, saveQuizAttempt,
+} from '../../services/progress'
+import { cleanQuestions, isCorrectAnswer, type SimpleQuestion } from '../../lib/grading'
+import { clearLessonCache, readLessonCache, writeLessonCache } from '../../lib/lessonCache'
+import type { Word, Day, CEFRLevel, Flashcard, QuizAnswer, SRSRating } from '../../types'
 import {
   generateBlockInput,
   generateBlockVocabulary,
@@ -50,13 +56,7 @@ interface GrammarExample {
   highlight?: string
 }
 
-interface ExerciseQuestion {
-  id: string
-  type: 'multiple_choice' | 'fill_blank' | 'true_false' | 'ordering'
-  prompt: string
-  options?: string[]
-  correctAnswer: string
-}
+type ExerciseQuestion = SimpleQuestion
 
 interface SimulationTurn {
   speaker: 'character' | 'student'
@@ -74,129 +74,12 @@ interface MockBlock {
   exercises?: ExerciseQuestion[]
   character?: string
   characterRole?: string
-  totalTurns?: number
   turns?: SimulationTurn[]
   questions?: ExerciseQuestion[]
   words?: Word[]
   writingPrompt?: string
   writingHints?: string[]
 }
-
-// ─── Mock Day 1 blocks ────────────────────────────────────────────────────────
-
-const MOCK_DAY1_BLOCKS: MockBlock[] = [
-  { type: 'commitment_review', title: 'Revisión del compromiso' },
-  { type: 'flashcard_review', title: 'Repaso de flashcards' },
-  {
-    type: 'input',
-    title: 'Diálogo del día',
-    inputType: 'dialogue',
-    text: 'A: Good morning! My name is Sarah. What is your name?\nB: Good morning! My name is Carlos. Nice to meet you, Sarah!\nA: Nice to meet you too! Where are you from, Carlos?\nB: I am from Colombia. And you?\nA: I am from the United States. Welcome!',
-  },
-  { type: 'vocabulary', title: 'Palabras del día' },
-  {
-    type: 'grammar',
-    title: 'Gramática',
-    discoveryQuestion: '¿Qué notas sobre el verbo "to be" en estas frases?',
-    explanation:
-      'El verbo "to be" (ser/estar) tiene tres formas: AM (yo), IS (él/ella/eso), ARE (tú/nosotros/ellos)',
-    examples: [
-      { sentence: 'I am María.', translation: 'Yo soy María.', highlight: 'am' },
-      { sentence: 'She is from Colombia.', translation: 'Ella es de Colombia.', highlight: 'is' },
-      { sentence: 'We are students.', translation: 'Somos estudiantes.', highlight: 'are' },
-    ],
-  },
-  {
-    type: 'practice',
-    title: 'Práctica',
-    exercises: [
-      {
-        id: 'p1',
-        type: 'multiple_choice',
-        prompt: 'Choose the correct form: "She ___ happy."',
-        options: ['am', 'is', 'are', 'be'],
-        correctAnswer: 'is',
-      },
-      {
-        id: 'p2',
-        type: 'fill_blank',
-        prompt: 'I ___ from Colombia.',
-        correctAnswer: 'am',
-      },
-      {
-        id: 'p3',
-        type: 'true_false',
-        prompt: '"They are students" is correct English.',
-        correctAnswer: 'true',
-      },
-    ],
-  },
-  {
-    type: 'simulation',
-    title: 'Simulación',
-    character: 'Sarah',
-    characterRole: 'Colega nueva',
-    totalTurns: 4,
-    turns: [
-      { speaker: 'character', text: 'Hi! I am Sarah. Nice to meet you! What is your name?' },
-      { speaker: 'student', text: '' },
-      { speaker: 'character', text: 'Oh! Where are you from?' },
-      { speaker: 'student', text: '' },
-    ],
-  },
-  {
-    type: 'writing',
-    title: 'Producción escrita',
-  },
-  {
-    type: 'evaluation',
-    title: 'Evaluación final',
-    questions: [
-      {
-        id: 'e1',
-        type: 'multiple_choice',
-        prompt: 'How do you introduce yourself?',
-        options: ['My name is...', 'I have name...', 'Me call...', 'I am name...'],
-        correctAnswer: 'My name is...',
-      },
-      {
-        id: 'e2',
-        type: 'fill_blank',
-        prompt: 'Complete: "Nice to ___ you!"',
-        correctAnswer: 'meet',
-      },
-      {
-        id: 'e3',
-        type: 'true_false',
-        prompt: '"Good morning" is used in the afternoon.',
-        correctAnswer: 'false',
-      },
-      {
-        id: 'e4',
-        type: 'multiple_choice',
-        prompt: 'She ___ from England.',
-        options: ['am', 'is', 'are', 'be'],
-        correctAnswer: 'is',
-      },
-      {
-        id: 'e5',
-        type: 'fill_blank',
-        prompt: 'I ___ 25 years old.',
-        correctAnswer: 'am',
-      },
-    ],
-  },
-]
-
-// ─── Sample flashcards for Day 1 ──────────────────────────────────────────────
-
-const SAMPLE_FLASHCARDS = [
-  { id: 'fc1', front: 'hello', back: 'hola', ipa: '/həˈloʊ/' },
-  { id: 'fc2', front: 'goodbye', back: 'adiós / hasta luego', ipa: '/ɡʊdˈbaɪ/' },
-  { id: 'fc3', front: 'thank you', back: 'gracias', ipa: '/θæŋk juː/' },
-]
-
-type SRSRating = 'again' | 'good' | 'easy'
 
 // ─── Block step indicator ─────────────────────────────────────────────────────
 
@@ -275,9 +158,7 @@ function WordPanel({
           <div className="bg-glacier/10 rounded-xl px-3 py-2">
             <p className="text-night font-semibold text-base">{word.translation}</p>
           </div>
-          {word.audioUrl && (
-            <AudioPlayer audioUrl={word.audioUrl} label="Escuchar" compact />
-          )}
+          <AudioPlayer text={word.word} label="Escuchar" compact />
           <div className="bg-ice rounded-xl p-3">
             <p className="text-sm text-night leading-relaxed italic">"{word.exampleSentence}"</p>
             <p className="text-xs text-night/50 mt-1">{word.exampleTranslation}</p>
@@ -317,29 +198,37 @@ function WordPanel({
 
 // ─── Commitment Review Block ──────────────────────────────────────────────────
 
-function CommitmentReviewBlock({ onComplete }: { onComplete: () => void }) {
-  const isFirstDay = true // Hardcoded for Day 1
-
+function CommitmentReviewBlock({ previousDay, onComplete }: { previousDay: Day | null; onComplete: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="bg-white rounded-2xl border border-ice p-5 flex flex-col gap-3">
         <div className="flex items-center gap-2 text-glacier">
           <BookOpen className="w-5 h-5" />
-          <h3 className="font-heading font-bold text-night text-lg">Revisión del compromiso de ayer</h3>
+          <h3 className="font-heading font-bold text-night text-lg">
+            {previousDay ? 'Antes de empezar' : '¡Bienvenido a tu primer día!'}
+          </h3>
         </div>
-        {isFirstDay ? (
+        {previousDay ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-night/60">
+              En la clase anterior viste <strong className="text-night">{previousDay.title}</strong>. ¿Ya te sale bien esto?
+            </p>
+            <ul className="flex flex-col gap-2">
+              {previousDay.objectives.map(o => (
+                <li key={o} className="flex items-start gap-2 text-sm text-night/80">
+                  <CheckCircle2 className="w-4 h-4 text-glacier shrink-0 mt-0.5" />
+                  {o}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-night/50">Si algo se te olvidó, puedes repetir ese día desde Mi ruta.</p>
+          </div>
+        ) : (
           <div className="flex flex-col gap-3 items-center py-4 text-center">
             <div className="text-4xl">🌱</div>
             <p className="text-night/70 text-sm leading-relaxed">
-              Aún no tienes compromisos. ¡Es tu primer día!
+              Avanza a tu ritmo: lo que completes queda guardado y puedes retomarlo después.
             </p>
-            <p className="text-night/50 text-xs">
-              Al terminar la clase recibirás tu primer compromiso de práctica.
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-night/60">Responde honestamente para continuar:</p>
           </div>
         )}
       </div>
@@ -347,7 +236,7 @@ function CommitmentReviewBlock({ onComplete }: { onComplete: () => void }) {
         onClick={onComplete}
         className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
       >
-        {isFirstDay ? 'Comenzar el día' : 'Marcar como revisado'}
+        Comenzar el día
         <ChevronRight className="w-4 h-4" />
       </button>
     </div>
@@ -356,46 +245,77 @@ function CommitmentReviewBlock({ onComplete }: { onComplete: () => void }) {
 
 // ─── Flashcard Review Block ───────────────────────────────────────────────────
 
+const MAX_REVIEW_CARDS = 10
+
+const RATINGS: { rating: SRSRating; label: string; className: string }[] = [
+  { rating: 'again', label: 'Otra vez', className: 'bg-red-50 text-red-500 border border-red-200 hover:bg-red-100' },
+  { rating: 'good', label: 'Bien', className: 'bg-glacier/10 text-glacier border border-glacier/30 hover:bg-glacier/20' },
+  { rating: 'easy', label: 'Fácil', className: 'bg-green-50 text-green-600 border border-green-200 hover:bg-green-100' },
+]
+
 function FlashcardReviewBlock({ onComplete }: { onComplete: () => void }) {
+  const { id: enrollmentId } = useEnrollment()
+  const { showToast } = useToast()
+  const [cards, setCards] = useState<Flashcard[] | null>(null)
   const [cardIndex, setCardIndex] = useState(0)
   const [isFlipped, setIsFlipped] = useState(false)
-  const [ratings, setRatings] = useState<Record<string, SRSRating>>({})
-  const [done, setDone] = useState(false)
+  const [saving, setSaving] = useState(false)
 
-  const card = SAMPLE_FLASHCARDS[cardIndex]
-  const total = SAMPLE_FLASHCARDS.length
-  const allRated = Object.keys(ratings).length === total
+  useEffect(() => {
+    let cancelled = false
+    getDueCards(enrollmentId)
+      .then(due => { if (!cancelled) setCards(due.slice(0, MAX_REVIEW_CARDS)) })
+      .catch(err => {
+        console.error(err)
+        if (!cancelled) setCards([])
+      })
+    return () => { cancelled = true }
+  }, [enrollmentId])
 
-  function handleRate(rating: SRSRating) {
-    const updated = { ...ratings, [card.id]: rating }
-    setRatings(updated)
-    if (cardIndex < total - 1) {
+  if (!cards) {
+    return (
+      <div className="flex justify-center py-16">
+        <div className="w-10 h-10 rounded-full border-2 border-glacier border-t-transparent animate-spin" />
+      </div>
+    )
+  }
+
+  const total = cards.length
+  const card = cards[cardIndex]
+
+  async function handleRate(rating: SRSRating) {
+    setSaving(true)
+    try {
+      await rateCard(card, rating)
       setCardIndex(i => i + 1)
       setIsFlipped(false)
-    } else {
-      setDone(true)
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos guardar tu respuesta', 'error')
+    } finally {
+      setSaving(false)
     }
   }
 
-  const ratingConfig: { rating: SRSRating; label: string; sublabel: string; className: string }[] = [
-    { rating: 'again', label: 'Otra vez', sublabel: 'en 1 min', className: 'bg-red-50 text-red-500 border border-red-200 hover:bg-red-100' },
-    { rating: 'good', label: 'Bien', sublabel: 'en 6 días', className: 'bg-glacier/10 text-glacier border border-glacier/30 hover:bg-glacier/20' },
-    { rating: 'easy', label: 'Fácil', sublabel: 'en 21 días', className: 'bg-green-50 text-green-600 border border-green-200 hover:bg-green-100' },
-  ]
-
-  if (done || allRated) {
+  if (!card) {
     return (
       <div className="flex flex-col gap-4">
         <div className="bg-white rounded-2xl border border-ice p-6 text-center flex flex-col gap-3">
-          <div className="text-4xl">🎉</div>
-          <h3 className="font-heading font-bold text-night text-lg">¡Repaso completado!</h3>
-          <p className="text-night/60 text-sm">Revisaste {total} flashcards. ¡Buen trabajo!</p>
+          <div className="text-4xl">{total > 0 ? '🎉' : '🗂️'}</div>
+          <h3 className="font-heading font-bold text-night text-lg">
+            {total > 0 ? '¡Repaso completado!' : 'Sin tarjetas pendientes'}
+          </h3>
+          <p className="text-night/60 text-sm">
+            {total > 0
+              ? `Revisaste ${total} ${total === 1 ? 'tarjeta' : 'tarjetas'}. ¡Buen trabajo!`
+              : 'Las palabras que aprendas en clase aparecerán aquí para repasarlas.'}
+          </p>
         </div>
         <button
           onClick={onComplete}
           className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
         >
-          Completar repaso
+          Continuar
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
@@ -404,10 +324,7 @@ function FlashcardReviewBlock({ onComplete }: { onComplete: () => void }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between text-sm text-night/50">
-        <span>Tarjeta {cardIndex + 1} de {total}</span>
-        <span>{Object.keys(ratings).length} calificadas</span>
-      </div>
+      <p className="text-sm text-night/50">Tarjeta {cardIndex + 1} de {total}</p>
 
       {/* Card flip */}
       <button
@@ -417,29 +334,36 @@ function FlashcardReviewBlock({ onComplete }: { onComplete: () => void }) {
         {!isFlipped ? (
           <>
             <p className="text-3xl font-heading font-bold text-night">{card.front}</p>
-            <p className="text-xs text-glacier font-mono">{card.ipa}</p>
+            <p className="text-xs text-glacier font-mono">{card.word.ipa}</p>
             <p className="text-xs text-night/40 mt-2">Toca para ver la traducción</p>
           </>
         ) : (
           <>
             <p className="text-2xl font-semibold text-glacier">{card.back}</p>
-            <p className="text-sm text-night/60 font-mono">{card.ipa}</p>
+            <p className="text-sm text-night/60 font-mono">{card.word.ipa}</p>
             <p className="text-xs text-night/40 mt-2">¿Cómo te fue?</p>
           </>
         )}
       </button>
 
+      {isFlipped && (
+        <div className="flex justify-center">
+          <AudioPlayer key={card.id} text={card.word.word} label="Escuchar" compact />
+        </div>
+      )}
+
       {/* Rating buttons — only show when flipped */}
       {isFlipped && (
         <div className="grid grid-cols-3 gap-2">
-          {ratingConfig.map(r => (
+          {RATINGS.map(r => (
             <button
               key={r.rating}
-              onClick={() => handleRate(r.rating)}
+              onClick={() => void handleRate(r.rating)}
+              disabled={saving}
               className={`flex flex-col items-center py-3 px-2 rounded-xl text-sm font-semibold transition-colors ${r.className}`}
             >
               <span>{r.label}</span>
-              <span className="text-xs font-normal opacity-70">{r.sublabel}</span>
+              <span className="text-xs font-normal opacity-70">{describeInterval(nextSchedule(r.rating, card).interval)}</span>
             </button>
           ))}
         </div>
@@ -506,9 +430,11 @@ function InputBlock({
           className="flex items-center gap-1.5 text-sm text-glacier font-medium px-3 py-1.5 rounded-xl border border-glacier/30 hover:bg-glacier/5 transition-colors"
         >
           <BookOpen className="w-3.5 h-3.5" />
-          {showTranscript ? 'Ocultar' : 'Ver transcript'}
+          {showTranscript ? 'Ocultar texto' : 'Ver texto'}
         </button>
       </div>
+
+      <AudioPlayer text={text} label={isDialogue ? 'Escucha el diálogo' : 'Escucha la lectura'} />
 
       {showTranscript && (
         <div className="bg-white rounded-2xl border border-ice p-5 flex flex-col gap-3">
@@ -617,9 +543,7 @@ function VocabularyBlock({
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {w.audioUrl && (
-                    <AudioPlayer audioUrl={w.audioUrl} compact />
-                  )}
+                  <AudioPlayer text={w.word} compact />
                   {viewed.has(w.id) && (
                     <CheckCircle2 className="w-5 h-5 text-glacier" />
                   )}
@@ -707,6 +631,7 @@ function GrammarBlock({
                 : ex.sentence}
             </p>
             <p className="text-xs text-night/50 italic">{ex.translation}</p>
+            <div className="mt-1"><AudioPlayer text={ex.sentence} compact /></div>
           </div>
         ))}
       </div>
@@ -801,7 +726,7 @@ function FillBlankQuestion({
   showFeedback: boolean
 }) {
   const [val, setVal] = useState(answered ?? '')
-  const isCorrect = answered?.toLowerCase().trim() === (q.correctAnswer as string).toLowerCase()
+  const isCorrect = isCorrectAnswer(q, answered)
 
   return (
     <div className="flex flex-col gap-3">
@@ -838,7 +763,7 @@ function FillBlankQuestion({
       </div>
       {answered && showFeedback && !isCorrect && (
         <p className="text-xs text-green-600 font-medium">
-          Respuesta correcta: <span className="font-bold">{q.correctAnswer as string}</span>
+          Respuesta correcta: <span className="font-bold">{q.correctAnswer}</span>
         </p>
       )}
     </div>
@@ -974,11 +899,12 @@ function SimulationBlock({
   onComplete: () => void
   level?: CEFRLevel
 }) {
-  const turns = block.turns ?? []
-  const totalTurns = block.totalTurns ?? turns.length
-  const [currentTurn, setCurrentTurn] = useState(0)
+  // El estudiante responde a cada intervención del personaje.
+  const lines = (block.turns ?? []).filter(t => t.speaker === 'character' && t.text.trim()).map(t => t.text)
+  const [lineIndex, setLineIndex] = useState(0)
+  const [waiting, setWaiting] = useState(false)
   const [messages, setMessages] = useState<{ speaker: 'character' | 'student'; text: string }[]>([
-    { speaker: 'character', text: turns[0]?.text ?? '' },
+    { speaker: 'character', text: lines[0] ?? '' },
   ])
   const [input, setInput] = useState('')
   const [finished, setFinished] = useState(false)
@@ -986,25 +912,26 @@ function SimulationBlock({
   const [correction, setCorrection] = useState<import('../../lib/ai/grammar').GrammarCorrection | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
-  function scrollToBottom() {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [messages])
+
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => {
+      setMessages(prev => [...prev, { speaker: 'character', text: lines[lineIndex] }])
+      setWaiting(false)
+    }, 600)
+    return () => clearTimeout(timer)
+  }, [waiting]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleSend() {
-    if (!input.trim()) return
-    const userMsg = { speaker: 'student' as const, text: input.trim() }
-    const nextMessages = [...messages, userMsg]
-    setMessages(nextMessages)
+    if (!input.trim() || waiting || finished) return
+    setMessages(prev => [...prev, { speaker: 'student', text: input.trim() }])
     setInput('')
-
-    const nextTurnIdx = currentTurn + 1
-    const nextCharTurn = turns[nextTurnIdx + 1]
-    if (nextTurnIdx < turns.length - 1 && nextCharTurn) {
-      setCurrentTurn(nextTurnIdx + 1)
-      setTimeout(() => {
-        setMessages(prev => [...prev, { speaker: 'character', text: nextCharTurn.text }])
-        scrollToBottom()
-      }, 600)
+    if (lineIndex + 1 < lines.length) {
+      setLineIndex(lineIndex + 1)
+      setWaiting(true)
     } else {
       setFinished(true)
     }
@@ -1016,7 +943,7 @@ function SimulationBlock({
       const studentText = messages
         .filter(m => m.speaker === 'student')
         .map(m => m.text)
-        .join(' ')
+        .join('\n')
       const { correctGrammar } = await import('../../lib/ai/grammar')
       const result = await correctGrammar(studentText, level)
       setCorrection(result)
@@ -1027,7 +954,7 @@ function SimulationBlock({
     }
   }
 
-  const isStudentTurn = !finished && currentTurn < turns.length && turns[currentTurn]?.speaker === 'student'
+  const isStudentTurn = !finished && !waiting
   const studentTurnCount = messages.filter(m => m.speaker === 'student').length
 
   if (correction) {
@@ -1084,7 +1011,7 @@ function SimulationBlock({
           <p className="text-sm text-night/50">{block.character} — {block.characterRole}</p>
         </div>
         <span className="text-sm text-night/50 bg-ice px-3 py-1 rounded-full">
-          Turno {studentTurnCount} de {Math.floor(totalTurns / 2)}
+          Turno {Math.min(studentTurnCount + 1, lines.length)} de {lines.length}
         </span>
       </div>
 
@@ -1104,9 +1031,7 @@ function SimulationBlock({
             }`}>
               <p>{msg.text}</p>
               {msg.speaker === 'character' && (
-                <button className="mt-1 text-glacier/70 hover:text-glacier" aria-label="Escuchar">
-                  <Volume2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="mt-1.5"><AudioPlayer text={msg.text} compact /></div>
               )}
             </div>
           </div>
@@ -1335,9 +1260,11 @@ function WritingBlock({
 
 function EvaluationBlock({
   block,
+  onResult,
   onComplete,
 }: {
   block: MockBlock
+  onResult: (answers: QuizAnswer[], score: number) => void
   onComplete: () => void
 }) {
   const questions = block.questions ?? []
@@ -1353,8 +1280,20 @@ function EvaluationBlock({
     setAnswers(prev => ({ ...prev, [id]: ans }))
   }
 
+  const failed = questions.filter(q => !isCorrectAnswer(q, answers[q.id]))
+  const score = Math.round(((questions.length - failed.length) / questions.length) * 100)
+
   function handleNext() {
     if (isLast) {
+      onResult(
+        questions.map(q => ({
+          prompt: q.prompt,
+          answer: answers[q.id] ?? '',
+          expected: q.correctAnswer,
+          correct: isCorrectAnswer(q, answers[q.id]),
+        })),
+        score,
+      )
       setShowResult(true)
     } else {
       setQIndex(i => i + 1)
@@ -1363,18 +1302,10 @@ function EvaluationBlock({
 
   // Result screen
   if (showResult) {
-    const correctCount = questions.filter(q => {
-      const a = answers[q.id] ?? ''
-      return a.toLowerCase().trim() === (q.correctAnswer as string).toLowerCase().trim()
-    }).length
     const total = questions.length
-    const pct = Math.round((correctCount / total) * 100)
-    const passed = pct >= 80
-
-    const failed = questions.filter(q => {
-      const a = answers[q.id] ?? ''
-      return a.toLowerCase().trim() !== (q.correctAnswer as string).toLowerCase().trim()
-    })
+    const correctCount = total - failed.length
+    const pct = score
+    const passed = pct >= QUIZ_PASSING_SCORE
 
     return (
       <div className="flex flex-col gap-4">
@@ -1401,13 +1332,13 @@ function EvaluationBlock({
         {failed.length > 0 && (
           <div className="bg-white rounded-2xl border border-ice p-4 flex flex-col gap-3">
             <p className="text-sm font-semibold text-night">
-              {passed ? 'Palabras que fallaste' : 'Temas a repasar'}
+              {passed ? 'Lo que fallaste' : 'Temas a repasar'}
             </p>
             {failed.map(q => (
               <div key={q.id} className="flex flex-col gap-0.5">
                 <p className="text-xs text-night/70">{q.prompt}</p>
                 <p className="text-xs text-red-500">Tu respuesta: {answers[q.id]}</p>
-                <p className="text-xs text-green-600 font-medium">Correcto: {q.correctAnswer as string}</p>
+                <p className="text-xs text-green-600 font-medium">Correcto: {q.correctAnswer}</p>
               </div>
             ))}
           </div>
@@ -1417,18 +1348,20 @@ function EvaluationBlock({
           <div className="bg-glacier/10 rounded-2xl border border-glacier/20 p-4">
             <p className="text-sm font-semibold text-glacier mb-1">Tu compromiso de hoy</p>
             <p className="text-sm text-night/70 leading-relaxed">
-              Escucha la canción "Hello" de Adele y anota 3 palabras que ya conoces de la clase de hoy.
+              Usa 3 palabras de la clase de hoy en una conversación o escríbelas en tus notas.
             </p>
           </div>
         )}
 
-        <button
-          onClick={() => passed ? onComplete() : undefined}
-          className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
-        >
-          {passed ? 'Volver al inicio' : 'Repetir día'}
-          <ChevronRight className="w-4 h-4" />
-        </button>
+        {passed && (
+          <button
+            onClick={onComplete}
+            className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
+          >
+            Terminar el día
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        )}
 
         {!passed && (
           <button
@@ -1437,7 +1370,7 @@ function EvaluationBlock({
               setQIndex(0)
               setShowResult(false)
             }}
-            className="w-full py-3 rounded-xl border border-glacier/30 text-glacier font-semibold hover:bg-glacier/5 transition-colors flex items-center justify-center gap-2"
+            className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
           >
             <RotateCcw className="w-4 h-4" />
             Intentar de nuevo
@@ -1470,7 +1403,7 @@ function EvaluationBlock({
         ))}
       </div>
 
-      <div className="bg-white rounded-2xl border border-ice p-4">
+      <div key={currentQ.id} className="bg-white rounded-2xl border border-ice p-4">
         {currentQ.type === 'multiple_choice' && (
           <MultipleChoiceQuestion
             q={currentQ}
@@ -1513,173 +1446,248 @@ function EvaluationBlock({
   )
 }
 
+// ─── Generación con IA ────────────────────────────────────────────────────────
+
+const AI_BLOCK_TYPES: BlockType[] = [
+  'input', 'vocabulary', 'phrasal_verbs', 'grammar', 'practice', 'simulation', 'writing', 'evaluation',
+]
+
+function assertNotEmpty<T>(items: T[]): T[] {
+  if (items.length === 0) throw new Error('La IA devolvió un bloque vacío')
+  return items
+}
+
+async function generateBlock(type: BlockType, day: Day, level: CEFRLevel, idx: number): Promise<Partial<MockBlock>> {
+  switch (type) {
+    case 'input':
+      return generateBlockInput(day.topic, day.grammarFocus, level)
+
+    case 'vocabulary':
+    case 'phrasal_verbs': {
+      const words = await generateBlockVocabulary(type === 'phrasal_verbs' ? `phrasal verbs: ${day.topic}` : day.topic, level)
+      return {
+        words: assertNotEmpty(words).map(w => ({
+          ...w,
+          id: wordIdFor(w.word),
+          type: type === 'phrasal_verbs' ? 'phrasal_verb' : 'professional',
+          level,
+          moduleId: day.moduleId,
+          dayNumber: day.dayNumber,
+        })),
+      }
+    }
+
+    case 'grammar': {
+      const g = await generateBlockGrammar(day.topic, day.grammarFocus, level)
+      return { discoveryQuestion: g.discoveryQuestion, explanation: g.explanation, examples: g.examples }
+    }
+
+    case 'practice':
+      return {
+        exercises: assertNotEmpty(
+          cleanQuestions(await generateBlockPractice(day.topic, day.grammarFocus, level, 4), `p${idx}`),
+        ),
+      }
+
+    case 'simulation': {
+      const sim = await generateBlockSimulation(day.topic, level)
+      assertNotEmpty(sim.turns.filter(t => t.speaker === 'character' && t.text.trim()))
+      return { character: sim.character, characterRole: sim.characterRole, turns: sim.turns }
+    }
+
+    case 'writing': {
+      const w = await generateBlockWriting(day.topic, level)
+      return { writingPrompt: w.prompt, writingHints: w.hints }
+    }
+
+    case 'evaluation': {
+      // Si la IA falla se usa el quiz fijo del día: la evaluación no se puede saltar.
+      const fixed = cleanQuestions((day.quiz?.questions ?? []).map(q => ({ ...q })), `q${idx}`)
+      try {
+        const generated = cleanQuestions(await generateBlockPractice(day.topic, day.grammarFocus, level, 5), `e${idx}`)
+        if (generated.length >= 3) return { questions: generated }
+      } catch (err) {
+        if (fixed.length === 0) throw err
+        console.error('Evaluación con IA no disponible, se usa el quiz fijo:', err)
+      }
+      return { questions: assertNotEmpty(fixed) }
+    }
+
+    default:
+      return {}
+  }
+}
+
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function ClasePage() {
   const { modulo = 'a1', dia = '1' } = useParams<{ modulo: string; dia: string }>()
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const { enrollmentId } = useAuth()
+  const { refreshEnrollment } = useAuth()
+  const enrollment = useEnrollment()
+
+  const dayId = `day-${modulo}-${dia}`
+  const day = getDay(dayId)
+  const level = modulo.toUpperCase() as CEFRLevel
+  const baseBlocks: MockBlock[] = useMemo(
+    () => (getDay(dayId)?.blocks ?? []).map(b => ({ type: b.type, title: b.title })),
+    [dayId],
+  )
+  const total = baseBlocks.length
 
   // ─── State ───────────────────────────────────────────────────────────────────
+  const [loadingDay, setLoadingDay] = useState(true)
   const [currentBlockIndex, setCurrentBlockIndex] = useState(0)
   const [completedBlocks, setCompletedBlocks] = useState<Set<number>>(new Set())
+  const [finishing, setFinishing] = useState(false)
   const [showExitModal, setShowExitModal] = useState(false)
   const [paused, setPaused] = useState(false)
   const [selectedWord, setSelectedWord] = useState<Word | null>(null)
-  const [fallbackWords, setFallbackWords] = useState<Word[]>([])
 
-  // Curriculum day
-  const [day, setDay] = useState<Day | null>(null)
-  const [loadingDay, setLoadingDay] = useState(true)
-
-  // AI-generated block content cache: index → partial MockBlock
+  // Contenido generado por IA: índice del bloque → contenido
   const [aiContent, setAiContent] = useState<Map<number, Partial<MockBlock>>>(new Map())
-  const [generatingBlocks, setGeneratingBlocks] = useState<Set<number>>(new Set())
+  const [failedBlocks, setFailedBlocks] = useState<Set<number>>(new Set())
+  const inFlight = useRef<Set<string>>(new Set())
 
-  // ─── Load day from curriculum ─────────────────────────────────────────────
+  // Tiempo de estudio pendiente de guardar
+  const lastTick = useRef(Date.now())
+
+  // ─── Cargar el día y retomar donde quedó ──────────────────────────────────
   useEffect(() => {
-    const dayId = `day-${modulo}-${dia}`
+    let cancelled = false
     setLoadingDay(true)
-    setAiContent(new Map())
-    setCurrentBlockIndex(0)
-    setCompletedBlocks(new Set())
-    getDay(dayId).then(d => {
-      setDay(d)
-      setLoadingDay(false)
-    })
-  }, [modulo, dia])
+    setFailedBlocks(new Set())
+    const blocks = getDay(dayId)?.blocks ?? []
 
-  // Fallback word list (for clickable words in input block)
-  useEffect(() => {
-    getWords(enrollmentId ?? 'enr-1')
-      .then(words => setFallbackWords(words.filter(w => w.dayNumber === parseInt(dia, 10))))
-  }, [dia])
+    getModuleProgress(enrollment, `mod-${modulo}`)
+      .then(progress => {
+        if (cancelled) return
+        const saved = progress?.dayProgress[dayId]
+        if (!saved || saved.status === 'locked') {
+          showToast('Completa el día anterior para abrir esta clase', 'info')
+          navigate('/ruta', { replace: true })
+          return
+        }
+        // Un día ya completado se repite desde cero.
+        const done = new Set(
+          saved.status === 'completed' ? [] : blocks.flatMap((b, i) => (saved.completedBlocks.includes(b.id) ? [i] : [])),
+        )
+        const firstPending = blocks.findIndex((_, i) => !done.has(i))
+        setAiContent(readLessonCache<Partial<MockBlock>>(enrollment.id, dayId))
+        setCompletedBlocks(done)
+        setCurrentBlockIndex(Math.max(0, firstPending))
+        lastTick.current = Date.now()
+        setLoadingDay(false)
+      })
+      .catch(err => {
+        console.error(err)
+        if (cancelled) return
+        showToast('No pudimos cargar la clase. Revisa tu conexión.', 'error')
+        navigate('/ruta', { replace: true })
+      })
+    return () => { cancelled = true }
+    // Solo al cambiar de día: refrescar la inscripción no debe reiniciar la clase.
+  }, [dayId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ─── Base blocks from curriculum (or mock while loading) ─────────────────
-  const baseBlocks: MockBlock[] = useMemo(() => {
-    if (!day) return MOCK_DAY1_BLOCKS
-    return day.blocks.map(b => ({ type: b.type as BlockType, title: b.title }))
-  }, [day])
-
-  const total = baseBlocks.length
-
-  // Current block merged with AI content
   const currentBlock: MockBlock = {
-    ...baseBlocks[currentBlockIndex],
+    ...(baseBlocks[currentBlockIndex] ?? { type: 'input', title: '' }),
     ...aiContent.get(currentBlockIndex),
   }
+  const needsAi = AI_BLOCK_TYPES.includes(currentBlock.type)
+  const contentReady = !needsAi || aiContent.has(currentBlockIndex)
 
-  // ─── Generate AI content when block becomes current ───────────────────────
+  // Palabras del día ya generadas, para poder tocarlas en los textos
+  const dayWords = [...aiContent.values()].flatMap(b => b.words ?? [])
+
+  // ─── Generar el contenido del bloque actual ───────────────────────────────
   useEffect(() => {
-    if (!day || loadingDay) return
-    if (aiContent.has(currentBlockIndex)) return  // already generated
-
-    const block = baseBlocks[currentBlockIndex]
-    if (!block) return
-
-    const AI_BLOCK_TYPES: BlockType[] = ['input', 'vocabulary', 'phrasal_verbs', 'grammar', 'practice', 'simulation', 'writing', 'evaluation']
-    if (!AI_BLOCK_TYPES.includes(block.type)) return
-
+    if (!day || loadingDay || contentReady || failedBlocks.has(currentBlockIndex)) return
     const idx = currentBlockIndex
-    const level = modulo.toUpperCase() as CEFRLevel
+    const requestKey = `${dayId}:${idx}`
+    if (inFlight.current.has(requestKey)) return
+    inFlight.current.add(requestKey)
 
-    setGeneratingBlocks(prev => new Set([...prev, idx]))
-
-    async function generate() {
-      let content: Partial<MockBlock> = {}
-      try {
-        if (block.type === 'input') {
-          const result = await generateBlockInput(day!.topic, day!.grammarFocus, level)
-          content = { text: result.text, inputType: result.inputType }
-
-        } else if (block.type === 'vocabulary' || block.type === 'phrasal_verbs') {
-          const result = await generateBlockVocabulary(day!.topic, level, 8)
-          const words: Word[] = result.map((w, i) => ({
-            id: `ai-word-${idx}-${i}`,
-            word: w.word,
-            translation: w.translation,
-            type: block.type === 'phrasal_verbs' ? 'phrasal_verb' : 'professional',
-            level,
-            moduleId: `mod-${modulo}`,
-            dayNumber: parseInt(dia, 10),
-            ipa: w.ipa,
-            approximatePronunciation: w.approximatePronunciation,
-            exampleSentence: w.exampleSentence,
-            exampleTranslation: w.exampleTranslation,
-            tipLearn: w.tipLearn,
-            trap: w.trap,
-          }))
-          content = { words }
-
-        } else if (block.type === 'grammar') {
-          const result = await generateBlockGrammar(day!.topic, day!.grammarFocus, level)
-          content = {
-            discoveryQuestion: result.discoveryQuestion,
-            explanation: result.explanation,
-            examples: result.examples,
-          }
-
-        } else if (block.type === 'practice') {
-          const result = await generateBlockPractice(day!.topic, day!.grammarFocus, level, 4)
-          content = { exercises: result }
-
-        } else if (block.type === 'simulation') {
-          const result = await generateBlockSimulation(day!.topic, level)
-          content = {
-            character: result.character,
-            characterRole: result.characterRole,
-            turns: result.turns,
-            totalTurns: result.turns.length,
-          }
-
-        } else if (block.type === 'writing') {
-          const result = await generateBlockWriting(day!.topic, level)
-          content = { writingPrompt: result.prompt, writingHints: result.hints }
-
-        } else if (block.type === 'evaluation') {
-          const result = await generateBlockPractice(day!.topic, day!.grammarFocus, level, 5)
-          content = { questions: result }
-        }
-      } catch (err) {
-        console.error('AI block generation failed:', err)
-        showToast('No se pudo generar el contenido con IA. Verifica tu conexión.', 'error')
-      }
-
-      setAiContent(prev => new Map(prev).set(idx, content))
-      setGeneratingBlocks(prev => { const s = new Set(prev); s.delete(idx); return s })
-    }
-
-    generate()
-  }, [currentBlockIndex, day, loadingDay]) // eslint-disable-line react-hooks/exhaustive-deps
+    generateBlock(baseBlocks[idx].type, day, level, idx)
+      .then(content => {
+        setAiContent(prev => {
+          const next = new Map(prev).set(idx, content)
+          writeLessonCache(enrollment.id, dayId, next)
+          return next
+        })
+      })
+      .catch(err => {
+        console.error('Falló la generación del bloque:', err)
+        setFailedBlocks(prev => new Set(prev).add(idx))
+      })
+      .finally(() => inFlight.current.delete(requestKey))
+  }, [currentBlockIndex, loadingDay, contentReady, failedBlocks, dayId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Handlers ─────────────────────────────────────────────────────────────
-  function handleBlockComplete() {
-    const updated = new Set(completedBlocks)
-    updated.add(currentBlockIndex)
+  function takeStudyMinutes(): number {
+    // Máximo 30 min por bloque, por si la pestaña quedó abierta.
+    const minutes = Math.min(30, Math.round((Date.now() - lastTick.current) / 60_000))
+    if (minutes > 0) lastTick.current = Date.now()
+    return minutes
+  }
+
+  async function handleBlockComplete() {
+    if (!day || finishing) return
+    const updated = new Set(completedBlocks).add(currentBlockIndex)
     setCompletedBlocks(updated)
 
-    const isLastBlock = currentBlockIndex >= total - 1
-
-    if (!isLastBlock) {
-      setCurrentBlockIndex(i => i + 1)
+    if (currentBlockIndex < total - 1) {
+      setCurrentBlockIndex(currentBlockIndex + 1)
       window.scrollTo({ top: 0, behavior: 'smooth' })
-    } else {
-      // Last block — save day completion to Supabase
-      const dayId = `day-${modulo}-${dia}`
-      if (enrollmentId) {
-        completeDay(enrollmentId, dayId).catch(err =>
-          console.error('Failed to save day completion:', err)
-        )
+      try {
+        await Promise.all([
+          saveBlockProgress(enrollment.id, dayId, [...updated].map(i => day.blocks[i].id)),
+          logStudyMinutes(enrollment.id, takeStudyMinutes()),
+        ])
+      } catch (err) {
+        console.error(err)
+        showToast('No pudimos guardar tu avance. Revisa tu conexión.', 'error')
       }
-      showToast('¡Día completado! +50 XP', 'success')
-      setTimeout(() => navigate('/ruta'), 1500)
+      return
     }
+
+    setFinishing(true)
+    try {
+      await logStudyMinutes(enrollment.id, takeStudyMinutes())
+      const xp = await completeDay(enrollment, dayId)
+      clearLessonCache(enrollment.id, dayId)
+      await refreshEnrollment()
+      showToast(xp > 0 ? `¡Día completado! +${xp} XP` : '¡Día repasado!', 'success')
+      navigate('/ruta')
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos guardar el día. Inténtalo de nuevo.', 'error')
+      setFinishing(false)
+    }
+  }
+
+  function handleQuizResult(answers: QuizAnswer[], score: number) {
+    saveQuizAttempt(enrollment.id, dayId, answers, score).catch(err => {
+      console.error(err)
+      showToast('No pudimos guardar tu nota', 'error')
+    })
+  }
+
+  function handleRetryBlock() {
+    setFailedBlocks(prev => {
+      const next = new Set(prev)
+      next.delete(currentBlockIndex)
+      return next
+    })
+  }
+
+  function togglePause() {
+    if (paused) lastTick.current = Date.now()
+    setPaused(!paused)
   }
 
   function handleWordClick(wordStr: string) {
-    const wordList = currentBlock.words ?? fallbackWords
-    const found = wordList.find(w => w.word.toLowerCase() === wordStr.toLowerCase())
+    const found = dayWords.find(w => w.word.toLowerCase() === wordStr.toLowerCase())
     if (found) {
       setSelectedWord(found)
     } else {
@@ -1691,9 +1699,24 @@ export default function ClasePage() {
     setSelectedWord(word)
   }
 
-  function handleSaveWord(word: Word) {
-    showToast(`Palabra guardada: "${word.word}"`, 'success')
+  async function handleSaveWord(word: Word) {
     setSelectedWord(null)
+    try {
+      await saveWords(enrollment.id, [word])
+      showToast(`Palabra guardada: "${word.word}"`, 'success')
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos guardar la palabra', 'error')
+    }
+  }
+
+  /** Las palabras de la clase pasan al repaso al terminar el bloque. */
+  function handleVocabularyComplete(words: Word[]) {
+    saveWords(enrollment.id, words).catch(err => {
+      console.error(err)
+      showToast('No pudimos agregar las palabras a tu repaso', 'error')
+    })
+    void handleBlockComplete()
   }
 
   function handleExit() {
@@ -1703,8 +1726,25 @@ export default function ClasePage() {
   // Progress info
   const displayPct = Math.round((completedBlocks.size / total) * 100)
 
-  const levelLabel = modulo.toUpperCase()
   const diaNum = parseInt(dia, 10)
+  const previousDay = day ? getDay(`day-${modulo}-${day.dayNumber - 1}`) : null
+
+  if (!day || loadingDay) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-snow px-4 text-center">
+        {day ? (
+          <div className="w-10 h-10 rounded-full border-4 border-glacier border-t-transparent animate-spin" />
+        ) : (
+          <>
+            <p className="text-night font-semibold">Esta clase no existe.</p>
+            <button onClick={handleExit} className="text-glacier font-semibold text-sm hover:underline">
+              Volver a Mi ruta
+            </button>
+          </>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-snow relative">
@@ -1723,14 +1763,14 @@ export default function ClasePage() {
             {/* Context */}
             <div className="flex-1 min-w-0 text-center">
               <p className="text-xs text-night/50 font-medium truncate">
-                Inglés · {levelLabel} · Día {diaNum} · Bloque {currentBlockIndex + 1} de {total}
+                Inglés · {level} · Día {diaNum} · Bloque {currentBlockIndex + 1} de {total}
               </p>
             </div>
 
             {/* Actions */}
             <div className="flex items-center gap-2 shrink-0">
               <button
-                onClick={() => setPaused(p => !p)}
+                onClick={togglePause}
                 className="w-8 h-8 flex items-center justify-center rounded-xl border border-ice text-night/60 hover:text-night hover:bg-snow transition-colors"
                 aria-label={paused ? 'Reanudar' : 'Pausar'}
               >
@@ -1790,7 +1830,29 @@ export default function ClasePage() {
           </div>
 
           {/* AI content loading state */}
-          {generatingBlocks.has(currentBlockIndex) ? (
+          {failedBlocks.has(currentBlockIndex) ? (
+            <div className="bg-white rounded-2xl border border-ice p-6 flex flex-col items-center gap-4 text-center">
+              <AlertTriangle className="w-8 h-8 text-amber-500" />
+              <div>
+                <p className="text-night font-semibold">No pudimos preparar este bloque</p>
+                <p className="text-night/50 text-sm mt-1">
+                  El servicio de IA está ocupado. Suele resolverse en un momento.
+                </p>
+              </div>
+              <button
+                onClick={handleRetryBlock}
+                className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Reintentar
+              </button>
+              {currentBlock.type !== 'evaluation' && (
+                <button onClick={() => void handleBlockComplete()} className="text-sm text-night/50 hover:text-night">
+                  Saltar este bloque
+                </button>
+              )}
+            </div>
+          ) : !contentReady ? (
             <div className="flex flex-col items-center justify-center py-20 gap-4">
               <div className="w-10 h-10 rounded-full border-2 border-glacier border-t-transparent animate-spin" />
               <div className="text-center">
@@ -1799,10 +1861,10 @@ export default function ClasePage() {
               </div>
             </div>
           ) : (
-            <>
+            <div key={currentBlockIndex}>
               {/* Block content */}
               {currentBlock.type === 'commitment_review' && (
-                <CommitmentReviewBlock onComplete={handleBlockComplete} />
+                <CommitmentReviewBlock previousDay={previousDay} onComplete={handleBlockComplete} />
               )}
 
               {currentBlock.type === 'flashcard_review' && (
@@ -1819,9 +1881,9 @@ export default function ClasePage() {
 
               {(currentBlock.type === 'vocabulary' || currentBlock.type === 'phrasal_verbs') && (
                 <VocabularyBlock
-                  words={currentBlock.words ?? fallbackWords}
-                  onComplete={handleBlockComplete}
-                  onSaveWord={handleSaveWord}
+                  words={currentBlock.words ?? []}
+                  onComplete={() => handleVocabularyComplete(currentBlock.words ?? [])}
+                  onSaveWord={word => void handleSaveWord(word)}
                   onWordClick={handleWordClickDirect}
                 />
               )}
@@ -1835,7 +1897,7 @@ export default function ClasePage() {
               )}
 
               {currentBlock.type === 'simulation' && (
-                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} level={modulo.toUpperCase() as CEFRLevel} />
+                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} level={level} />
               )}
 
               {currentBlock.type === 'writing' && (
@@ -1843,14 +1905,14 @@ export default function ClasePage() {
                   onComplete={handleBlockComplete}
                   writingPrompt={currentBlock.writingPrompt}
                   writingHints={currentBlock.writingHints}
-                  level={modulo.toUpperCase() as CEFRLevel}
+                  level={level}
                 />
               )}
 
               {currentBlock.type === 'evaluation' && (
-                <EvaluationBlock block={currentBlock} onComplete={handleBlockComplete} />
+                <EvaluationBlock block={currentBlock} onResult={handleQuizResult} onComplete={handleBlockComplete} />
               )}
-            </>
+            </div>
           )}
         </div>
       </main>
@@ -1867,7 +1929,7 @@ export default function ClasePage() {
               Tu progreso está guardado. Toma el tiempo que necesites.
             </p>
             <button
-              onClick={() => setPaused(false)}
+              onClick={togglePause}
               className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
             >
               <Play className="w-4 h-4" />
@@ -1888,7 +1950,7 @@ export default function ClasePage() {
         <WordPanel
           word={selectedWord}
           onClose={() => setSelectedWord(null)}
-          onSave={handleSaveWord}
+          onSave={word => void handleSaveWord(word)}
         />
       )}
 

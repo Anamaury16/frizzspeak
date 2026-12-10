@@ -1,7 +1,21 @@
 import { supabase } from '../../lib/supabase'
-import type { User, UserSettings, Enrollment } from '../../types'
+import type { Enrollment, StudyMode, UserSettings } from '../../types'
 
-export async function getCurrentEnrollment(userId: string): Promise<Enrollment | null> {
+function mapEnrollment(row: Record<string, unknown>): Enrollment {
+  return {
+    id: row.id as string,
+    userId: row.user_id as string,
+    language: row.language as Enrollment['language'],
+    studyMode: row.study_mode as Enrollment['studyMode'],
+    currentLevel: row.current_level as Enrollment['currentLevel'],
+    currentModuleId: row.current_module_id as string,
+    currentDayNumber: row.current_day_number as number,
+    startedAt: row.started_at as string,
+    updatedAt: row.updated_at as string,
+  }
+}
+
+async function getCurrentEnrollment(userId: string): Promise<Enrollment | null> {
   const { data, error } = await supabase
     .from('enrollments')
     .select('*')
@@ -10,19 +24,35 @@ export async function getCurrentEnrollment(userId: string): Promise<Enrollment |
     .limit(1)
     .maybeSingle()
 
-  if (error || !data) return null
+  if (error) throw new Error(error.message)
+  return data ? mapEnrollment(data) : null
+}
 
-  return {
-    id: data.id,
-    userId: data.user_id,
-    language: data.language,
-    studyMode: data.study_mode,
-    currentLevel: data.current_level,
-    currentModuleId: data.current_module_id,
-    currentDayNumber: data.current_day_number,
-    startedAt: data.started_at,
-    updatedAt: data.updated_at,
-  }
+/** Devuelve la inscripción del usuario; si es nuevo, lo inscribe en inglés A1. */
+export async function ensureEnrollment(userId: string): Promise<Enrollment> {
+  const existing = await getCurrentEnrollment(userId)
+  if (existing) return existing
+
+  // ignoreDuplicates: dos pestañas pueden intentar inscribir a la vez.
+  const { error } = await supabase
+    .from('enrollments')
+    .upsert({ user_id: userId, language: 'english' }, { onConflict: 'user_id,language', ignoreDuplicates: true })
+  if (error) throw new Error(error.message)
+
+  const created = await getCurrentEnrollment(userId)
+  if (!created) throw new Error('No se pudo crear la inscripción')
+  const { error: statsError } = await supabase
+    .from('enrollment_stats')
+    .upsert({ enrollment_id: created.id }, { onConflict: 'enrollment_id', ignoreDuplicates: true })
+  if (statsError) throw new Error(statsError.message)
+  return created
+}
+
+export const DEFAULT_SETTINGS: Omit<UserSettings, 'userId'> = {
+  appearanceMode: 'light',
+  audioAccent: 'us',
+  defaultPlaybackSpeed: 1,
+  spanishHelpLevel: 'lots',
 }
 
 export async function getSettings(userId: string): Promise<UserSettings> {
@@ -33,7 +63,7 @@ export async function getSettings(userId: string): Promise<UserSettings> {
     .maybeSingle()
 
   if (!data) {
-    return { userId, appearanceMode: 'light', audioAccent: 'us', defaultPlaybackSpeed: 1, spanishHelpLevel: 'lots' }
+    return { userId, ...DEFAULT_SETTINGS }
   }
 
   return {
@@ -69,25 +99,19 @@ export async function updateSettings(userId: string, settings: Partial<UserSetti
   }
 }
 
-export async function updateProfile(userId: string, patch: { fullName?: string; avatarUrl?: string }): Promise<User> {
-  const updates: Record<string, unknown> = {}
-  if (patch.fullName)   updates.full_name  = patch.fullName
-  if (patch.avatarUrl)  updates.avatar_url = patch.avatarUrl
-
-  const { data, error } = await supabase
-    .from('profiles')
-    .update(updates)
-    .eq('id', userId)
-    .select()
-    .single()
-
+export async function updateFullName(userId: string, fullName: string): Promise<void> {
+  const { error } = await supabase.from('profiles').update({ full_name: fullName }).eq('id', userId)
   if (error) throw new Error(error.message)
 
-  return {
-    id: data.id,
-    email: data.email,
-    fullName: data.full_name,
-    avatarUrl: data.avatar_url ?? undefined,
-    createdAt: data.created_at,
-  }
+  // El nombre que muestra la app sale de la sesión, no de la tabla profiles.
+  const { error: authError } = await supabase.auth.updateUser({ data: { full_name: fullName } })
+  if (authError) throw new Error(authError.message)
+}
+
+export async function updateStudyMode(enrollmentId: string, studyMode: StudyMode): Promise<void> {
+  const { error } = await supabase
+    .from('enrollments')
+    .update({ study_mode: studyMode, updated_at: new Date().toISOString() })
+    .eq('id', enrollmentId)
+  if (error) throw new Error(error.message)
 }

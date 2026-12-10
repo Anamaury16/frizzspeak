@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Lock,
@@ -12,12 +12,13 @@ import {
   XCircle,
   CheckCircle,
 } from 'lucide-react'
-import type { Module, ModuleProgress, EnrollmentStats, ContentStatus, CEFRLevel } from '../../types'
+import type { Module, ModuleProgress, ContentStatus, CEFRLevel, Enrollment } from '../../types'
 import { getModules } from '../../services/curriculum'
-import { getModuleProgress, getEnrollmentStats } from '../../services/progress'
+import { examRequirements, getModuleProgress, MODE_LABELS, plannedDate } from '../../services/progress'
+import { daysBetween } from '../../lib/dates'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -140,27 +141,13 @@ function ExamBlock({ level, progress }: ExamBlockProps) {
 
   if (!progress) return null
 
-  const dayProgressValues = Object.values(progress.dayProgress)
-  const completedDays = dayProgressValues.filter(d => d.status === 'completed').length
-  const totalDays = 6
-
-  const daysOk = completedDays >= totalDays
-  const reviewOk = dayProgressValues.some(d => d.dayId.endsWith('-6') && d.status === 'completed')
-  const notesOk = completedDays >= 4 // simplified: assume notes complete if 4+ days done
-
-  const lastExam = progress.examAttempts[progress.examAttempts.length - 1]
-  const examPassed = lastExam?.passed ?? false
-  const examAvailable = daysOk && reviewOk && notesOk
-
-  const requirements = [
-    { label: `${totalDays} días aprobados`, met: daysOk },
-    { label: 'Repaso al día', met: reviewOk },
-    { label: 'Notas completas', met: notesOk },
-  ]
+  const lastExam = progress.examAttempts.find(e => e.passed)
+  const requirements = examRequirements(progress)
+  const examAvailable = requirements.every(r => r.met)
 
   const levelSlug = level.toLowerCase()
 
-  if (examPassed) {
+  if (lastExam) {
     return (
       <div className="mt-4 rounded-2xl gradient-aurora-intense p-4 text-white">
         <div className="flex items-center gap-2 mb-2">
@@ -344,16 +331,25 @@ interface CalendarEntry {
   status: 'completed' | 'today' | 'upcoming' | 'overdue'
 }
 
-function CalendarTab() {
-  // Build a 4-week plan for A1 (6 days, illustrative)
-  const entries: CalendarEntry[] = [
-    { date: '31 oct', dayLabel: 'Día 1', topic: 'Saludos y presentaciones', status: 'completed' },
-    { date: '1 nov', dayLabel: 'Día 2', topic: 'Información personal', status: 'today' },
-    { date: '3 nov', dayLabel: 'Día 3', topic: 'Mi familia', status: 'upcoming' },
-    { date: '5 nov', dayLabel: 'Día 4', topic: 'La rutina diaria', status: 'upcoming' },
-    { date: '7 nov', dayLabel: 'Día 5', topic: 'Descripción personal', status: 'upcoming' },
-    { date: '10 nov', dayLabel: 'Día 6', topic: 'Repaso y simulacro A1', status: 'upcoming' },
-  ]
+function CalendarTab({ enrollment, module, progress }: {
+  enrollment: Enrollment
+  module: Module
+  progress: ModuleProgress | null
+}) {
+  const levelStart = progress?.unlockedAt ?? enrollment.startedAt
+  const entries: CalendarEntry[] = module.days.map(day => {
+    const saved = progress?.dayProgress[day.id]
+    const planned = plannedDate(levelStart, enrollment.studyMode, day.dayNumber)
+    const daysLeft = daysBetween(new Date(), planned)
+    const done = saved?.status === 'completed'
+    return {
+      date: (done && saved.completedAt ? new Date(saved.completedAt) : planned)
+        .toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }),
+      dayLabel: `Día ${day.dayNumber}`,
+      topic: day.title,
+      status: done ? 'completed' : daysLeft === 0 ? 'today' : daysLeft < 0 ? 'overdue' : 'upcoming',
+    }
+  })
 
   const statusDot: Record<CalendarEntry['status'], string> = {
     completed: 'bg-success',
@@ -369,16 +365,17 @@ function CalendarTab() {
     overdue: 'Pendiente',
   }
 
-  const weeks: CalendarEntry[][] = [
-    entries.slice(0, 2),
-    entries.slice(2, 4),
-    entries.slice(4, 6),
-  ]
+  const weeks = new Map<number, CalendarEntry[]>()
+  module.days.forEach((day, i) => {
+    const planned = plannedDate(levelStart, enrollment.studyMode, day.dayNumber)
+    const week = Math.floor(daysBetween(new Date(levelStart), planned) / 7)
+    weeks.set(week, [...(weeks.get(week) ?? []), entries[i]])
+  })
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-night/60">Plan de estudio — A1 Inglés · Modalidad intensiva</p>
-      {weeks.map((week, wi) => (
+      <p className="text-sm text-night/60">Plan de estudio — {module.level} Inglés · Modalidad {MODE_LABELS[enrollment.studyMode].toLowerCase()}</p>
+      {[...weeks].map(([wi, week]) => (
         <div key={wi} className="bg-white rounded-2xl overflow-hidden border border-night/5 shadow-sm">
           <div className="px-4 py-2.5 bg-ice border-b border-night/5">
             <span className="text-xs font-bold text-glacier uppercase tracking-wide">
@@ -387,7 +384,7 @@ function CalendarTab() {
           </div>
           <div className="divide-y divide-night/5">
             {week.map(entry => (
-              <div key={entry.date} className="flex items-center gap-3 px-4 py-3">
+              <div key={entry.dayLabel} className="flex items-center gap-3 px-4 py-3">
                 <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${statusDot[entry.status]}`} />
                 <div className="w-14 flex-shrink-0">
                   <p className="text-xs font-bold text-night/70">{entry.dayLabel}</p>
@@ -417,58 +414,30 @@ function CalendarTab() {
 
 export default function RutaPage() {
   const navigate = useNavigate()
-  const { enrollmentId } = useAuth()
+  const enrollment = useEnrollment()
   const [activeTab, setActiveTab] = useState<'ruta' | 'calendario'>('ruta')
-  const [modules, setModules] = useState<Module[]>([])
-  const [stats, setStats] = useState<EnrollmentStats | null>(null)
+  const modules = useMemo(() => getModules(enrollment), [enrollment])
   const [progressMap, setProgressMap] = useState<Record<string, ModuleProgress | null>>({})
-  const [dayStatusesMap, setDayStatusesMap] = useState<Record<string, Record<string, ContentStatus>>>({})
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-
-    async function load() {
-      try {
-        const [mods, st] = await Promise.all([
-          getModules(enrollmentId ?? 'enr-1'),
-          getEnrollmentStats(enrollmentId ?? 'enr-1'),
-        ])
+    Promise.all(modules.map(m => getModuleProgress(enrollment, m.id)))
+      .then(results => {
         if (cancelled) return
-
-        setModules(mods)
-        setStats(st)
-
-        // Load progress for each fetched module
-        const progressResults = await Promise.all(
-          mods.map(m => getModuleProgress(enrollmentId ?? 'enr-1', m.id)),
-        )
-        if (cancelled) return
-
-        const progMap: Record<string, ModuleProgress | null> = {}
-        const statusesMap: Record<string, Record<string, ContentStatus>> = {}
-        mods.forEach((m, i) => {
-          progMap[m.id] = progressResults[i]
-          // Build day status map from dayProgress
-          const dp = progressResults[i]?.dayProgress ?? {}
-          const statusRecord: Record<string, ContentStatus> = {}
-          m.days.forEach(d => {
-            statusRecord[d.id] = dp[d.id]?.status ?? 'locked'
-          })
-          statusesMap[m.id] = statusRecord
-        })
-        setProgressMap(progMap)
-        setDayStatusesMap(statusesMap)
-      } catch (err) {
+        setProgressMap(Object.fromEntries(modules.map((m, i) => [m.id, results[i]])))
+        setFailed(false)
+      })
+      .catch(err => {
         console.error(err)
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }
-
-    load()
+        if (!cancelled) setFailed(true)
+      })
+      .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [enrollment, modules])
+
+  const currentModule = modules[modules.length - 1]
 
   // All 5 CEFR levels for display (locked ones shown as locked)
   const ALL_LEVELS: CEFRLevel[] = ['A1', 'A2', 'B1', 'B2', 'C1']
@@ -478,7 +447,7 @@ export default function RutaPage() {
     <>
     <PageHeader
       title="Mi ruta"
-      subtitle={stats ? `Día ${stats.completedDays + 1} · 🇬🇧 Inglés · Intensiva` : '🇬🇧 Inglés · Intensiva'}
+      subtitle={`${enrollment.currentLevel} · Día ${enrollment.currentDayNumber} · 🇬🇧 Inglés · ${MODE_LABELS[enrollment.studyMode]}`}
     />
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 pb-24">
 
@@ -508,8 +477,14 @@ export default function RutaPage() {
         </div>
       )}
 
+      {failed && (
+        <p className="text-sm text-error bg-error/10 rounded-2xl p-4">
+          No pudimos cargar tu progreso. Revisa tu conexión y recarga la página.
+        </p>
+      )}
+
       {/* Ruta tab */}
-      {!loading && activeTab === 'ruta' && (
+      {!loading && !failed && activeTab === 'ruta' && (
         <div className="space-y-4">
           {/* Unlocked modules from API */}
           {modules.map((mod, idx) => {
@@ -519,7 +494,9 @@ export default function RutaPage() {
                 key={mod.id}
                 module={mod}
                 progress={progressMap[mod.id] ?? null}
-                dayStatuses={dayStatusesMap[mod.id] ?? {}}
+                dayStatuses={Object.fromEntries(
+                  Object.values(progressMap[mod.id]?.dayProgress ?? {}).map(d => [d.dayId, d.status]),
+                )}
                 isLocked={false}
                 prevLevel={prevLevel}
                 onDayClick={(dayNum) =>
@@ -572,7 +549,9 @@ export default function RutaPage() {
       )}
 
       {/* Calendario tab */}
-      {!loading && activeTab === 'calendario' && <CalendarTab />}
+      {!loading && !failed && activeTab === 'calendario' && (
+        <CalendarTab enrollment={enrollment} module={currentModule} progress={progressMap[currentModule.id] ?? null} />
+      )}
     </div>
     </>
   )

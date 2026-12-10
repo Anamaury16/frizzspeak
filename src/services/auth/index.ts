@@ -1,7 +1,7 @@
 import { supabase } from '../../lib/supabase'
 import type { User, AuthSession } from '../../types'
 
-function mapUser(sbUser: { id: string; email?: string; user_metadata?: Record<string, string>; created_at: string }): User {
+export function mapUser(sbUser: { id: string; email?: string; user_metadata?: Record<string, string>; created_at: string }): User {
   return {
     id: sbUser.id,
     email: sbUser.email ?? '',
@@ -36,9 +36,16 @@ export async function getSession(): Promise<AuthSession | null> {
   }
 }
 
-export async function changePassword(_current: string, newPassword: string): Promise<void> {
+export class WrongPasswordError extends Error {}
+
+/** Cambia la contraseña tras comprobar la actual, que Supabase no exige por sí solo. */
+export async function changePassword(email: string, current: string, newPassword: string): Promise<void> {
+  const { error: signInError } = await supabase.auth.signInWithPassword({ email, password: current })
+  if (signInError?.code === 'invalid_credentials') throw new WrongPasswordError(signInError.message)
+  if (signInError) throw new Error(signInError.message)
+
   const { error } = await supabase.auth.updateUser({ password: newPassword })
-  if (error) throw new Error(error.message)
+  if (error) throw error
 }
 
 export async function sendPasswordResetEmail(email: string): Promise<void> {

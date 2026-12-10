@@ -6,7 +6,7 @@ import { useToast } from '../../contexts/ToastContext'
 import { getCertificates, getAvailableLevels } from '../../services/certificates'
 import type { Certificate, CEFRLevel } from '../../types'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 const LEVEL_COLORS: Record<string, string> = {
   A1: '#22D3EE',
@@ -245,23 +245,26 @@ function LockedLevelCard({
 }
 
 export default function CertificadosPage() {
-  const { enrollmentId } = useAuth()
+  const enrollment = useEnrollment()
   const [certs, setCerts] = useState<Certificate[]>([])
   const [levelStatuses, setLevelStatuses] = useState<
     { level: CEFRLevel | 'final'; status: 'earned' | 'available' | 'locked'; blockers?: string[] }[]
   >([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     Promise.all([
-      getCertificates(enrollmentId ?? 'enr-1'),
-      getAvailableLevels(enrollmentId ?? 'enr-1'),
+      getCertificates(enrollment.id),
+      getAvailableLevels(enrollment),
     ]).then(([c, ls]) => {
       setCerts(c)
       setLevelStatuses(ls)
-      setLoading(false)
-    })
-  }, [])
+    }).catch(err => {
+      console.error(err)
+      setFailed(true)
+    }).finally(() => setLoading(false))
+  }, [enrollment])
 
   if (loading) {
     return (
@@ -293,8 +296,8 @@ export default function CertificadosPage() {
         <div className="bg-white rounded-2xl border border-ice shadow-sm">
           <EmptyState
             icon={Award}
-            title="Aún sin certificados"
-            description="Aprueba tu primer examen de nivel para obtener tu primer certificado."
+            title={failed ? 'No pudimos cargar tus certificados' : 'Aún sin certificados'}
+            description={failed ? 'Revisa tu conexión y recarga la página.' : 'Aprueba tu primer examen de nivel para obtener tu primer certificado.'}
           />
         </div>
       )}

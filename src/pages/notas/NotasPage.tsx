@@ -18,7 +18,7 @@ import { getNotes, createNote } from '../../services/notes'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -245,7 +245,7 @@ const sortOptions: { value: SortOrder; label: string }[] = [
 
 export default function NotasPage() {
   const navigate = useNavigate()
-  const { enrollmentId } = useAuth()
+  const { id: enrollmentId } = useEnrollment()
 
   const [notes, setNotes] = useState<Note[]>([])
   const [loading, setLoading] = useState(true)
@@ -257,7 +257,7 @@ export default function NotasPage() {
 
   useEffect(() => {
     setLoading(true)
-    getNotes(enrollmentId ?? 'enr-1')
+    getNotes(enrollmentId)
       .then(setNotes)
       .finally(() => setLoading(false))
   }, [])
@@ -290,7 +290,7 @@ export default function NotasPage() {
   }, [notes, search, levelFilter, sortOrder])
 
   const handleCreate = async (template: NoteTemplate, title: string) => {
-    const newNote = await createNote(enrollmentId ?? 'enr-1', template, title)
+    const newNote = await createNote(enrollmentId, template, title)
     setShowModal(false)
     navigate(`/notas/${newNote.id}`)
   }

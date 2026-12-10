@@ -8,7 +8,8 @@ import {
   ChevronDown, Check,
 } from 'lucide-react'
 import AppBrand from '../ui/AppBrand'
-import { useAuth } from '../../contexts/AuthContext'
+import type { PendingCounts } from './usePendingCounts'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Nav structure ────────────────────────────────────────────────────────────
 
@@ -23,13 +24,13 @@ interface NavItem {
 const learnItems: NavItem[] = [
   { to: '/',         label: 'Inicio',       icon: Home,        end: true },
   { to: '/ruta',     label: 'Mi ruta',      icon: Map },
-  { to: '/repaso',   label: 'Repaso',       icon: Layers,      badge: 13 },
+  { to: '/repaso',   label: 'Repaso',       icon: Layers },
   { to: '/palabras', label: 'Palabras',     icon: BookOpen },
   { to: '/juegos',   label: 'Juegos',       icon: Gamepad2 },
 ]
 
 const workItems: NavItem[] = [
-  { to: '/tareas',   label: 'Tareas',       icon: Headphones,  badge: 2 },
+  { to: '/tareas',   label: 'Tareas',       icon: Headphones },
   { to: '/notas',    label: 'Notas',        icon: NotebookPen },
 ]
 
@@ -41,7 +42,7 @@ const progressItems: NavItem[] = [
 // ─── Plan data ────────────────────────────────────────────────────────────────
 
 const plans = [
-  { id: 'english',    flag: '🇬🇧', name: 'Inglés',   level: 'A1', available: true },
+  { id: 'english',    flag: '🇬🇧', name: 'Inglés',                 available: true },
   { id: 'portuguese', flag: '🇵🇹', name: 'Português',             available: false },
   { id: 'french',     flag: '🇫🇷', name: 'Français',              available: false },
 ]
@@ -129,6 +130,7 @@ function PlanSelector({ collapsed }: { collapsed: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const activePlan = plans[0]
+  const { currentLevel } = useEnrollment()
 
   useEffect(() => {
     function onOutside(e: MouseEvent) {
@@ -162,8 +164,7 @@ function PlanSelector({ collapsed }: { collapsed: boolean }) {
       >
         <span className="text-base">{activePlan.flag}</span>
         <span className="flex-1 text-left truncate">
-          {activePlan.name}
-          {activePlan.level ? ` · ${activePlan.level}` : ''}
+          {activePlan.name} · {currentLevel}
         </span>
         <ChevronDown className={`w-4 h-4 text-night/40 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -184,7 +185,7 @@ function PlanSelector({ collapsed }: { collapsed: boolean }) {
               }`}
             >
               <span className="text-base w-5">{plan.flag}</span>
-              <span className="flex-1 text-left">{plan.name}{plan.level ? ` · ${plan.level}` : ''}</span>
+              <span className="flex-1 text-left">{plan.name}{plan.id === activePlan.id ? ` · ${currentLevel}` : ''}</span>
               {plan.id === activePlan.id && plan.available && (
                 <Check className="w-4 h-4 text-glacier shrink-0" />
               )}
@@ -212,7 +213,8 @@ function PlanSelector({ collapsed }: { collapsed: boolean }) {
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
 
-export default function Sidebar() {
+export default function Sidebar({ pending }: { pending: PendingCounts }) {
+  const badges: Record<string, number> = { '/repaso': pending.flashcards, '/tareas': pending.tasks }
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
@@ -275,19 +277,19 @@ export default function Sidebar() {
       <nav className="flex-1 overflow-y-auto px-2 pb-2">
         {!collapsed && <SectionLabel label="Aprender" />}
         {learnItems.map(item => (
-          <NavItem key={item.to} item={item} collapsed={collapsed} />
+          <NavItem key={item.to} item={{ ...item, badge: badges[item.to] }} collapsed={collapsed} />
         ))}
 
         {!collapsed && <SectionLabel label="Mi trabajo" />}
         {collapsed && <div className="my-1 border-t border-ice/60 mx-2" />}
         {workItems.map(item => (
-          <NavItem key={item.to} item={item} collapsed={collapsed} />
+          <NavItem key={item.to} item={{ ...item, badge: badges[item.to] }} collapsed={collapsed} />
         ))}
 
         {!collapsed && <SectionLabel label="Mi avance" />}
         {collapsed && <div className="my-1 border-t border-ice/60 mx-2" />}
         {progressItems.map(item => (
-          <NavItem key={item.to} item={item} collapsed={collapsed} />
+          <NavItem key={item.to} item={{ ...item, badge: badges[item.to] }} collapsed={collapsed} />
         ))}
       </nav>
 

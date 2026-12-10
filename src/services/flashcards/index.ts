@@ -1,137 +1,141 @@
-import type { Flashcard, FlashcardDeck, SRSRating } from '../../types'
-import { allDecksEnr1 } from './mockData'
+import { supabase } from '../../lib/supabase'
+import { addDays, localDate } from '../../lib/dates'
+import { dueDateFor, nextSchedule, statusFor } from '../../lib/srs'
+import type { Flashcard, FlashcardDeck, SRSRating, Word, WordType } from '../../types'
+import { resolveWord } from '../words'
 
-const delay = (ms = 300) => new Promise<void>(r => setTimeout(r, ms))
-
-// In-memory deck store per enrollment
-const deckStore: Record<string, FlashcardDeck[]> = {
-  'enr-1': allDecksEnr1.map(d => ({ ...d, cards: [...d.cards] })),
-  'enr-2': [],
+const DECK_NAMES: Record<WordType, string> = {
+  daily_life: 'Vida diaria',
+  personal: 'Personal',
+  professional: 'Profesional',
+  phrasal_verb: 'Phrasal verbs',
+  collocation: 'Colocaciones',
+  idiom: 'Expresiones',
+  extra: 'Extra',
 }
 
-// SRS interval calculation (simplified SM-2)
-function calculateNextReview(rating: SRSRating, interval: number, easeFactor: number) {
-  const ratingMap: Record<SRSRating, number> = { again: 0, hard: 1, good: 2, easy: 3 }
-  const q = ratingMap[rating]
+async function getCards(enrollmentId: string): Promise<Flashcard[]> {
+  const [cards, words] = await Promise.all([
+    supabase.from('flashcard_progress').select('*').eq('enrollment_id', enrollmentId).order('due_date'),
+    supabase.from('word_status_records').select('word_id, word_data').eq('enrollment_id', enrollmentId),
+  ])
+  if (cards.error) throw new Error(cards.error.message)
+  if (words.error) throw new Error(words.error.message)
 
-  let newEase = easeFactor + (0.1 - (3 - q) * (0.08 + (3 - q) * 0.02))
-  newEase = Math.max(1.3, newEase)
-
-  let newInterval: number
-  if (q < 2) {
-    newInterval = 1
-  } else if (interval === 0) {
-    newInterval = 1
-  } else if (interval === 1) {
-    newInterval = 6
-  } else {
-    newInterval = Math.round(interval * newEase)
-  }
-
-  const nextReviewAt = new Date(Date.now() + newInterval * 24 * 60 * 60 * 1000).toISOString()
-  return { nextReviewAt, interval: newInterval, easeFactor: newEase }
+  const data = new Map((words.data ?? []).map(w => [w.word_id as string, w.word_data as Word | null]))
+  return (cards.data ?? []).flatMap((row): Flashcard[] => {
+    const word = resolveWord({ word_id: row.word_id, word_data: data.get(row.word_id) ?? null })
+    if (!word) return []
+    return [{
+      id: row.id,
+      wordId: row.word_id,
+      word,
+      type: 'classic',
+      front: word.word,
+      back: word.translation,
+      dueDate: row.due_date,
+      interval: row.interval_days,
+      easeFactor: Number(row.ease_factor),
+      repetitions: row.repetitions,
+      status: row.status,
+    }]
+  })
 }
 
-export async function getDecks(enrollmentId: string): Promise<FlashcardDeck[]> {
-  await delay(300)
-  return deckStore[enrollmentId] ?? []
-}
-
-export async function getDeck(enrollmentId: string, deckId: string): Promise<FlashcardDeck | null> {
-  await delay(200)
-  const decks = deckStore[enrollmentId] ?? []
-  return decks.find(d => d.id === deckId) ?? null
-}
+const isDue = (card: Flashcard) => new Date(card.dueDate) <= new Date()
 
 export async function getDueCards(enrollmentId: string): Promise<Flashcard[]> {
-  await delay(250)
-  const now = new Date().toISOString()
-  const decks = deckStore[enrollmentId] ?? []
-  const seen = new Set<string>()
-  const due: Flashcard[] = []
-
-  for (const deck of decks) {
-    for (const card of deck.cards) {
-      if (!seen.has(card.id) && card.dueDate <= now) {
-        seen.add(card.id)
-        due.push(card)
-      }
-    }
-  }
-
-  return due
+  return (await getCards(enrollmentId)).filter(isDue)
 }
 
-export async function rateCard(
-  cardId: string,
-  rating: SRSRating,
-): Promise<{ nextReviewAt: string; interval: number }> {
-  await delay(150)
-
-  // Find the card across all enrollments
-  for (const enrollmentId of Object.keys(deckStore)) {
-    for (const deck of deckStore[enrollmentId]) {
-      const cardIdx = deck.cards.findIndex(c => c.id === cardId)
-      if (cardIdx !== -1) {
-        const card = deck.cards[cardIdx]
-        const { nextReviewAt, interval, easeFactor } = calculateNextReview(
-          rating,
-          card.interval,
-          card.easeFactor,
-        )
-        deck.cards[cardIdx] = {
-          ...card,
-          dueDate: nextReviewAt,
-          interval,
-          easeFactor,
-          repetitions: card.repetitions + 1,
-          status: interval >= 21 ? 'mastered' : 'learning',
-        }
-        return { nextReviewAt, interval }
-      }
-    }
-  }
-
-  throw new Error(`Card ${cardId} not found`)
+export async function countDueCards(enrollmentId: string): Promise<number> {
+  const { count, error } = await supabase
+    .from('flashcard_progress')
+    .select('*', { count: 'exact', head: true })
+    .eq('enrollment_id', enrollmentId)
+    .lte('due_date', new Date().toISOString())
+  if (error) throw new Error(error.message)
+  return count ?? 0
 }
 
-export async function getStats(enrollmentId: string): Promise<{
+/** Un mazo con todo y uno por cada tipo de palabra que haya. */
+export async function getDecks(enrollmentId: string): Promise<FlashcardDeck[]> {
+  const cards = await getCards(enrollmentId)
+  if (cards.length === 0) return []
+
+  const toDeck = (id: string, name: string, deckCards: Flashcard[], wordType?: WordType): FlashcardDeck => ({
+    id, name, wordType, cards: deckCards, pendingToday: deckCards.filter(isDue).length,
+  })
+  const types = [...new Set(cards.map(c => c.word.type))]
+  return [
+    toDeck('all', 'Todas', cards),
+    ...types.map(t => toDeck(t, DECK_NAMES[t], cards.filter(c => c.word.type === t), t)),
+  ]
+}
+
+const CONFIDENCE: Record<SRSRating, number> = { again: 1, hard: 2, good: 4, easy: 5 }
+
+export async function rateCard(card: Flashcard, rating: SRSRating): Promise<void> {
+  const { interval, easeFactor } = nextSchedule(rating, card)
+  const dueDate = dueDateFor(interval)
+  const status = statusFor(interval)
+
+  const { data, error } = await supabase
+    .from('flashcard_progress')
+    .update({
+      due_date: dueDate,
+      interval_days: interval,
+      ease_factor: easeFactor,
+      repetitions: card.repetitions + 1,
+      status,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', card.id)
+    .select('enrollment_id')
+    .single()
+  if (error) throw new Error(error.message)
+
+  const { error: wordError } = await supabase
+    .from('word_status_records')
+    .update({ status, next_review_at: dueDate, review_count: card.repetitions + 1, confidence: CONFIDENCE[rating] })
+    .eq('enrollment_id', data.enrollment_id)
+    .eq('word_id', card.wordId)
+  if (wordError) throw new Error(wordError.message)
+}
+
+export interface ReviewStats {
   new: number
   learning: number
   mastered: number
-  accuracy: number
+  /** % de palabras repasadas que se recordaron la última vez; null si no hay repasos. */
+  accuracy: number | null
   forecast: { date: string; count: number }[]
-}> {
-  await delay(200)
+}
 
-  const decks = deckStore[enrollmentId] ?? []
-  const seen = new Set<string>()
-  let newCount = 0
-  let learningCount = 0
-  let masteredCount = 0
+export async function getStats(enrollmentId: string): Promise<ReviewStats> {
+  const [cards, reviewed] = await Promise.all([
+    getCards(enrollmentId),
+    supabase.from('word_status_records').select('confidence').eq('enrollment_id', enrollmentId).gt('review_count', 0),
+  ])
+  if (reviewed.error) throw new Error(reviewed.error.message)
 
-  for (const deck of decks) {
-    for (const card of deck.cards) {
-      if (seen.has(card.id)) continue
-      seen.add(card.id)
-      if (card.status === 'new') newCount++
-      else if (card.status === 'learning') learningCount++
-      else if (card.status === 'mastered') masteredCount++
-    }
+  const count = (status: Flashcard['status']) => cards.filter(c => c.status === status).length
+  const remembered = (reviewed.data ?? []).filter(r => r.confidence >= CONFIDENCE.good).length
+  const total = reviewed.data?.length ?? 0
+
+  const today = localDate()
+  const dueDates = cards.map(c => {
+    const date = localDate(new Date(c.dueDate))
+    return date < today ? today : date // lo atrasado toca hoy
+  })
+  return {
+    new: count('new'),
+    learning: count('learning'),
+    mastered: count('mastered'),
+    accuracy: total > 0 ? Math.round((remembered / total) * 100) : null,
+    forecast: Array.from({ length: 7 }, (_, i) => {
+      const date = localDate(addDays(new Date(), i))
+      return { date, count: dueDates.filter(d => d === date).length }
+    }),
   }
-
-  // Mock accuracy based on enrollment
-  const accuracy = enrollmentId === 'enr-1' ? 72 : 85
-
-  // Forecast next 7 days
-  const forecast: { date: string; count: number }[] = []
-  const base = new Date('2026-11-02')
-  const counts = [13, 5, 8, 3, 10, 6, 4]
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(base)
-    d.setDate(d.getDate() + i)
-    forecast.push({ date: d.toISOString().split('T')[0], count: counts[i] })
-  }
-
-  return { new: newCount, learning: learningCount, mastered: masteredCount, accuracy, forecast }
 }

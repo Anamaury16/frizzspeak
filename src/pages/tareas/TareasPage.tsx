@@ -16,7 +16,7 @@ import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
 import { useToast } from '../../contexts/ToastContext'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -223,7 +223,7 @@ function CompletedTaskCard({ task }: { task: Task }) {
 
 export default function TareasPage() {
   const { showToast } = useToast()
-  const { enrollmentId } = useAuth()
+  const { id: enrollmentId } = useEnrollment()
   const [tab, setTab] = useState<'pending' | 'completed'>('pending')
 
   const [pending, setPending] = useState<Task[]>([])
@@ -233,8 +233,8 @@ export default function TareasPage() {
   useEffect(() => {
     setLoading(true)
     Promise.all([
-      getTasks(enrollmentId ?? 'enr-1', 'pending'),
-      getTasks(enrollmentId ?? 'enr-1', 'completed'),
+      getTasks(enrollmentId, 'pending'),
+      getTasks(enrollmentId, 'completed'),
     ])
       .then(([p, c]) => {
         setPending(p)

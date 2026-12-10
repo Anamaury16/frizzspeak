@@ -1,4 +1,4 @@
-import type { Word, SavedWord } from '../../types'
+import type { Word } from '../../types'
 
 export const allWords: Word[] = [
   // ─── Day 1: Saludos y presentaciones ──────────────────────────────────────
@@ -579,49 +579,5 @@ export const allWords: Word[] = [
     tipRelate: '"Routine" también se usa como adjetivo: "a routine check" = una revisión de rutina.',
     synonyms: ['schedule', 'habit', 'daily life'],
     collocations: ['daily routine', 'morning routine', 'work routine'],
-  },
-]
-
-// ─── Saved words for María García (enr-1) ────────────────────────────────────
-export const savedWordsEnr1: SavedWord[] = [
-  {
-    id: 'sw-001',
-    enrollmentId: 'enr-1',
-    wordId: 'w-001',
-    word: allWords.find(w => w.id === 'w-001')!,
-    savedAt: '2026-10-30T10:00:00.000Z',
-    nextReviewAt: '2026-11-03T10:00:00.000Z',
-    reviewCount: 3,
-    confidence: 4,
-  },
-  {
-    id: 'sw-002',
-    enrollmentId: 'enr-1',
-    wordId: 'w-005',
-    word: allWords.find(w => w.id === 'w-005')!,
-    savedAt: '2026-10-31T09:15:00.000Z',
-    nextReviewAt: '2026-11-02T09:15:00.000Z',
-    reviewCount: 1,
-    confidence: 2,
-  },
-  {
-    id: 'sw-003',
-    enrollmentId: 'enr-1',
-    wordId: 'w-017',
-    word: allWords.find(w => w.id === 'w-017')!,
-    savedAt: '2026-10-31T14:30:00.000Z',
-    nextReviewAt: '2026-11-02T14:30:00.000Z',
-    reviewCount: 2,
-    confidence: 3,
-  },
-  {
-    id: 'sw-004',
-    enrollmentId: 'enr-1',
-    wordId: 'w-023',
-    word: allWords.find(w => w.id === 'w-023')!,
-    savedAt: '2026-11-01T11:00:00.000Z',
-    nextReviewAt: '2026-11-04T11:00:00.000Z',
-    reviewCount: 0,
-    confidence: 1,
   },
 ]

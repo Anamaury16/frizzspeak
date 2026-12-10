@@ -1,25 +1,18 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { User, Shield, BookOpen, Palette, Volume2, Languages, ChevronRight, LogOut } from 'lucide-react'
-import { useAuth } from '../../contexts/AuthContext'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
-import { getSettings, updateSettings, getCurrentEnrollment, updateProfile } from '../../services/user'
-import SkeletonCard from '../../components/ui/SkeletonCard'
-import type { UserSettings, Enrollment, AppearanceMode, AudioAccent, PlaybackSpeed, SpanishHelpLevel } from '../../types'
+import { updateFullName } from '../../services/user'
+import { changePassword, WrongPasswordError } from '../../services/auth'
+import { MODE_LABELS } from '../../services/progress'
+import type { UserSettings, AppearanceMode, AudioAccent, PlaybackSpeed, SpanishHelpLevel } from '../../types'
 import PageHeader from '../../components/layout/PageHeader'
-
-const USER_ID = 'user-1'
 
 const LANGUAGE_LABELS: Record<string, string> = {
   english: '🇬🇧 Inglés',
   portuguese: '🇵🇹 Português',
   french: '🇫🇷 Français',
-}
-
-const MODE_LABELS: Record<string, string> = {
-  intensive: 'Intensiva',
-  semi_intensive: 'Semi-intensiva',
-  extended: 'Extendida',
 }
 
 function SectionHeader({ icon, title }: { icon: React.ReactNode; title: string }) {
@@ -59,15 +52,12 @@ function PillOption<T extends string | number>({
 
 export default function AjustesPage() {
   const navigate = useNavigate()
-  const { logout, user } = useAuth()
+  const { logout, user, settings, saveSettings } = useAuth()
+  const enrollment = useEnrollment()
   const { showToast } = useToast()
 
-  const [settings, setSettings] = useState<UserSettings | null>(null)
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
-  const [loading, setLoading] = useState(true)
-
   // Profile
-  const [fullName, setFullName] = useState('')
+  const [fullName, setFullName] = useState(user?.fullName ?? '')
   const [savingProfile, setSavingProfile] = useState(false)
 
   // Password
@@ -76,26 +66,15 @@ export default function AjustesPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [savingPassword, setSavingPassword] = useState(false)
 
-  useEffect(() => {
-    Promise.all([
-      getSettings(USER_ID),
-      getCurrentEnrollment(USER_ID),
-    ]).then(([s, enr]) => {
-      setSettings(s)
-      setEnrollment(enr)
-      setFullName(user?.fullName ?? '')
-      setLoading(false)
-    })
-  }, [user])
-
   async function handleSaveProfile() {
+    if (!user) return
     if (!fullName.trim()) {
       showToast('El nombre no puede estar vacío', 'error')
       return
     }
     setSavingProfile(true)
     try {
-      await updateProfile(USER_ID, { fullName: fullName.trim() })
+      await updateFullName(user.id, fullName.trim())
       showToast('Perfil actualizado', 'success')
     } catch {
       showToast('Error al guardar el perfil', 'error')
@@ -105,6 +84,11 @@ export default function AjustesPage() {
   }
 
   async function handleSavePassword() {
+    if (!user) return
+    if (!currentPassword) {
+      showToast('Escribe tu contraseña actual', 'error')
+      return
+    }
     if (newPassword.length < 8) {
       showToast('La contraseña debe tener al menos 8 caracteres', 'error')
       return
@@ -122,12 +106,25 @@ export default function AjustesPage() {
       return
     }
     setSavingPassword(true)
-    await new Promise((r) => setTimeout(r, 400))
-    showToast('Contraseña actualizada', 'success')
-    setCurrentPassword('')
-    setNewPassword('')
-    setConfirmPassword('')
-    setSavingPassword(false)
+    try {
+      await changePassword(user.email, currentPassword, newPassword)
+      showToast('Contraseña actualizada', 'success')
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+    } catch (err) {
+      console.error(err)
+      const code = (err as { code?: string }).code
+      showToast(
+        err instanceof WrongPasswordError ? 'La contraseña actual no es correcta'
+          : code === 'same_password' ? 'La nueva contraseña debe ser distinta de la actual'
+          : code === 'weak_password' ? 'Esa contraseña es demasiado fácil de adivinar'
+          : 'No pudimos cambiar la contraseña. Inténtalo de nuevo.',
+        'error',
+      )
+    } finally {
+      setSavingPassword(false)
+    }
   }
 
   async function handleLogout() {
@@ -136,25 +133,16 @@ export default function AjustesPage() {
   }
 
   async function handleSettingChange(patch: Partial<UserSettings>) {
-    if (!settings) return
-    const updated = { ...settings, ...patch }
-    setSettings(updated)
-    await updateSettings(USER_ID, patch)
-    showToast('Ajustes guardados', 'success')
+    try {
+      await saveSettings(patch)
+      showToast('Ajustes guardados', 'success')
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos guardar el ajuste', 'error')
+    }
   }
 
-  const isMidModule = (enrollment?.currentDayNumber ?? 1) > 1
-
-  if (loading) {
-    return (
-      <div className="max-w-4xl mx-auto px-4 md:px-6 py-6 pb-24 space-y-4">
-        <div className="h-8 w-32 bg-night/10 rounded-lg animate-pulse mb-2" />
-        <SkeletonCard lines={4} />
-        <SkeletonCard lines={3} />
-        <SkeletonCard lines={3} />
-      </div>
-    )
-  }
+  const isMidModule = enrollment.currentDayNumber > 1
 
   const inputClass =
     'w-full px-3.5 py-2.5 rounded-xl border border-ice bg-snow text-night text-sm placeholder:text-night/30 focus:outline-none focus:ring-2 focus:ring-glacier/50 focus:border-glacier/50 transition'

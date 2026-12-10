@@ -5,16 +5,15 @@ import {
   LayoutList,
   LayoutGrid,
   BookOpen,
-  Volume2,
   ChevronDown,
 } from 'lucide-react'
-import type { Word, WordType, CEFRLevel, WordStatus } from '../../types'
-import { getWords } from '../../services/words'
+import type { WordType, CEFRLevel, WordStatus } from '../../types'
+import { getWords, type LearnedWord } from '../../services/words'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
 import AudioPlayer from '../../components/ui/AudioPlayer'
 import PageHeader from '../../components/layout/PageHeader'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Type badge ─────────────────────────────────────────────────────────────
 
@@ -40,30 +39,6 @@ const statusDotConfig: Record<WordStatus, { color: string; label: string }> = {
   new:      { color: 'bg-glacier', label: 'Nueva' },
   learning: { color: 'bg-[#F59E0B]', label: 'Aprendiendo' },
   mastered: { color: 'bg-[#22C55E]', label: 'Dominada' },
-}
-
-// Per-word status derived from the service's in-memory map (we pass enrollmentId
-// via getWords and rely on the returned array having no status field — we store
-// status locally by calling getWords with a status filter to pre-classify them).
-// For display we use a deterministic colour based on the word id so each word
-// always shows the same status colour in the list.
-const wordStatusById: Record<string, WordStatus> = {
-  'w-001': 'mastered',
-  'w-002': 'mastered',
-  'w-003': 'learning',
-  'w-004': 'mastered',
-  'w-005': 'learning',
-  'w-006': 'learning',
-  'w-007': 'mastered',
-  'w-008': 'mastered',
-  'w-009': 'new',
-  'w-010': 'learning',
-  'w-011': 'learning',
-  'w-012': 'new',
-}
-
-function getWordStatus(wordId: string): WordStatus {
-  return wordStatusById[wordId] ?? 'new'
 }
 
 const typeFilterOptions: { value: WordType | 'all'; label: string }[] = [
@@ -113,14 +88,29 @@ function StatusDot({ status }: { status: WordStatus }) {
   )
 }
 
+/** Hace que una tarjeta se comporte como botón, también con el teclado. */
+function clickable(onClick: () => void) {
+  return {
+    role: 'button',
+    tabIndex: 0,
+    onClick,
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault()
+        onClick()
+      }
+    },
+  }
+}
+
 // ─── Word row (list view) ─────────────────────────────────────────────────────
 
-function WordRow({ word, onClick }: { word: Word; onClick: () => void }) {
-  const status = getWordStatus(word.id)
+function WordRow({ item, onClick }: { item: LearnedWord; onClick: () => void }) {
+  const { word, status } = item
   return (
-    <button
-      onClick={onClick}
-      className="w-full flex items-center gap-3 bg-white rounded-2xl px-4 py-3.5 hover:shadow-md transition-shadow text-left focus:outline-none focus:ring-2 focus:ring-glacier/50"
+    <div
+      {...clickable(onClick)}
+      className="w-full cursor-pointer flex items-center gap-3 bg-white rounded-2xl px-4 py-3.5 hover:shadow-md transition-shadow text-left focus:outline-none focus:ring-2 focus:ring-glacier/50"
     >
       {/* Left: word + IPA */}
       <div className="flex-1 min-w-0">
@@ -139,29 +129,20 @@ function WordRow({ word, onClick }: { word: Word; onClick: () => void }) {
         <TypeBadge type={word.type} />
         <LevelBadge level={word.level} />
         <StatusDot status={status} />
-        {word.audioUrl && (
-          <div onClick={e => e.stopPropagation()}>
-            <AudioPlayer audioUrl={word.audioUrl} compact />
-          </div>
-        )}
-        {!word.audioUrl && (
-          <span className="inline-flex items-center gap-1 px-3 py-1.5 bg-ice text-glacier rounded-xl text-sm font-medium opacity-30">
-            <Volume2 className="w-4 h-4" />
-          </span>
-        )}
+        <AudioPlayer text={word.word} compact />
       </div>
-    </button>
+    </div>
   )
 }
 
 // ─── Word card (grid view) ────────────────────────────────────────────────────
 
-function WordCard({ word, onClick }: { word: Word; onClick: () => void }) {
-  const status = getWordStatus(word.id)
+function WordCard({ item, onClick }: { item: LearnedWord; onClick: () => void }) {
+  const { word, status } = item
   return (
-    <button
-      onClick={onClick}
-      className="w-full bg-white rounded-2xl p-4 hover:shadow-md transition-shadow text-left flex flex-col gap-2 focus:outline-none focus:ring-2 focus:ring-glacier/50"
+    <div
+      {...clickable(onClick)}
+      className="w-full cursor-pointer bg-white rounded-2xl p-4 hover:shadow-md transition-shadow text-left flex flex-col gap-2 focus:outline-none focus:ring-2 focus:ring-glacier/50"
     >
       <p className="font-heading font-bold text-night text-lg leading-tight">{word.word}</p>
       <p className="text-night/60 text-sm">{word.translation}</p>
@@ -171,17 +152,9 @@ function WordCard({ word, onClick }: { word: Word; onClick: () => void }) {
       </div>
       <div className="flex items-center justify-between mt-auto pt-1">
         <StatusDot status={status} />
-        {word.audioUrl ? (
-          <div onClick={e => e.stopPropagation()}>
-            <AudioPlayer audioUrl={word.audioUrl} compact />
-          </div>
-        ) : (
-          <span className="inline-flex items-center gap-1 px-3 py-1.5 bg-ice text-glacier rounded-xl text-sm font-medium opacity-30">
-            <Volume2 className="w-4 h-4" />
-          </span>
-        )}
+        <AudioPlayer text={word.word} compact />
       </div>
-    </button>
+    </div>
   )
 }
 
@@ -218,10 +191,11 @@ function Dropdown<T extends string>({
 
 export default function PalabrasPage() {
   const navigate = useNavigate()
-  const { enrollmentId } = useAuth()
+  const { id: enrollmentId } = useEnrollment()
 
-  const [words, setWords] = useState<Word[]>([])
+  const [words, setWords] = useState<LearnedWord[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [view, setView] = useState<'list' | 'grid'>('list')
 
   const [search, setSearch] = useState('')
@@ -231,28 +205,34 @@ export default function PalabrasPage() {
   const [savedOnly, setSavedOnly] = useState(false)
 
   useEffect(() => {
-    setLoading(true)
-    getWords(enrollmentId ?? 'enr-1')
+    getWords(enrollmentId)
       .then(setWords)
+      .catch(err => {
+        console.error(err)
+        setFailed(true)
+      })
       .finally(() => setLoading(false))
-  }, [])
+  }, [enrollmentId])
 
   const filtered = useMemo(() => {
     let result = words
 
     if (typeFilter !== 'all') {
-      result = result.filter(w => w.type === typeFilter)
+      result = result.filter(w => w.word.type === typeFilter)
     }
     if (levelFilter !== 'all') {
-      result = result.filter(w => w.level === levelFilter)
+      result = result.filter(w => w.word.level === levelFilter)
     }
     if (statusFilter !== 'all') {
-      result = result.filter(w => getWordStatus(w.id) === statusFilter)
+      result = result.filter(w => w.status === statusFilter)
+    }
+    if (savedOnly) {
+      result = result.filter(w => w.saved)
     }
     if (search.trim()) {
-      const q = search.toLowerCase()
+      const q = search.trim().toLowerCase()
       result = result.filter(
-        w =>
+        ({ word: w }) =>
           w.word.toLowerCase().includes(q) ||
           w.translation.toLowerCase().includes(q) ||
           w.exampleSentence.toLowerCase().includes(q),
@@ -260,7 +240,9 @@ export default function PalabrasPage() {
     }
 
     return result
-  }, [words, typeFilter, levelFilter, statusFilter, search])
+  }, [words, typeFilter, levelFilter, statusFilter, savedOnly, search])
+
+  const nothingSaved = savedOnly && !words.some(w => w.saved)
 
   return (
     <>
@@ -371,26 +353,26 @@ export default function PalabrasPage() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={BookOpen}
-          title="Aún no tienes palabras"
-          description="Empieza tu primera clase y las palabras que aprendas aparecerán aquí."
+          title={failed ? 'No pudimos cargar tus palabras' : nothingSaved ? 'Aún no tienes palabras guardadas' : 'Sin resultados'}
+          description={failed ? 'Revisa tu conexión y recarga la página.' : nothingSaved ? 'Las palabras de tus clases se guardan aquí.' : 'Prueba con otros filtros.'}
         />
       ) : view === 'list' ? (
         <div className="flex flex-col gap-2.5">
-          {filtered.map(word => (
+          {filtered.map(item => (
             <WordRow
-              key={word.id}
-              word={word}
-              onClick={() => navigate(`/palabras/${word.id}`)}
+              key={item.word.id}
+              item={item}
+              onClick={() => navigate(`/palabras/${item.word.id}`)}
             />
           ))}
         </div>
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          {filtered.map(word => (
+          {filtered.map(item => (
             <WordCard
-              key={word.id}
-              word={word}
-              onClick={() => navigate(`/palabras/${word.id}`)}
+              key={item.word.id}
+              item={item}
+              onClick={() => navigate(`/palabras/${item.word.id}`)}
             />
           ))}
         </div>

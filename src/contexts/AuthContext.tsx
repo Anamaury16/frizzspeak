@@ -1,77 +1,94 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { User } from '../types'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import type { Enrollment, User, UserSettings } from '../types'
 import { supabase } from '../lib/supabase'
-import { signIn, signOut } from '../services/auth'
-import { getCurrentEnrollment } from '../services/user'
+import { mapUser, signIn, signOut } from '../services/auth'
+import { DEFAULT_SETTINGS, ensureEnrollment, getSettings, updateSettings } from '../services/user'
 
 interface AuthContextValue {
   user: User | null
+  /** true hasta saber si hay sesión y, si la hay, hasta cargar la inscripción. */
   loading: boolean
+  enrollment: Enrollment | null
   enrollmentId: string | null
+  settings: Omit<UserSettings, 'userId'>
+  refreshEnrollment: () => Promise<void>
+  saveSettings: (patch: Partial<UserSettings>) => Promise<void>
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-function mapUser(supabaseUser: { id: string; email?: string; user_metadata?: Record<string, string>; created_at: string }): User {
-  return {
-    id: supabaseUser.id,
-    email: supabaseUser.email ?? '',
-    fullName: supabaseUser.user_metadata?.full_name ?? supabaseUser.email?.split('@')[0] ?? '',
-    avatarUrl: supabaseUser.user_metadata?.avatar_url,
-    createdAt: supabaseUser.created_at,
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [enrollmentId, setEnrollmentId] = useState<string | null>(null)
+  const [sessionChecked, setSessionChecked] = useState(false)
+  const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const [settings, setSettings] = useState<Omit<UserSettings, 'userId'>>(DEFAULT_SETTINGS)
 
-  async function loadEnrollment(userId: string) {
-    const enrollment = await getCurrentEnrollment(userId)
-    setEnrollmentId(enrollment?.id ?? null)
-  }
-
+  // El callback solo guarda el usuario: llamar a Supabase dentro de
+  // onAuthStateChange puede bloquear el cliente.
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        const u = mapUser(session.user)
-        setUser(u)
-        loadEnrollment(u.id)
-      }
-      setLoading(false)
+      setUser(session ? mapUser(session.user) : null)
+      setSessionChecked(true)
     })
-
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        const u = mapUser(session.user)
-        setUser(u)
-        loadEnrollment(u.id)
-      } else {
-        setUser(null)
-        setEnrollmentId(null)
-      }
+      setUser(session ? mapUser(session.user) : null)
     })
-
     return () => subscription.unsubscribe()
   }, [])
+
+  const userId = user?.id ?? null
+
+  const load = useCallback(async (id: string) => {
+    try {
+      const [enr, prefs] = await Promise.all([ensureEnrollment(id), getSettings(id)])
+      setEnrollment(enr)
+      setSettings(prefs)
+    } catch (err) {
+      console.error('No se pudo cargar la inscripción:', err)
+      setEnrollment(null)
+    } finally {
+      setLoadedFor(id)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (userId) void load(userId)
+  }, [userId, load])
+
+  const refreshEnrollment = useCallback(async () => {
+    if (userId) await load(userId)
+  }, [userId, load])
+
+  async function saveSettings(patch: Partial<UserSettings>) {
+    if (!userId) return
+    setSettings(await updateSettings(userId, patch))
+  }
 
   async function login(email: string, password: string) {
     const session = await signIn(email, password)
     setUser(session.user)
-    loadEnrollment(session.user.id)
   }
 
   async function logout() {
     await signOut()
     setUser(null)
-    setEnrollmentId(null)
+    setEnrollment(null)
+    setLoadedFor(null)
+    setSettings(DEFAULT_SETTINGS)
   }
 
+  const loading = !sessionChecked || (userId !== null && loadedFor !== userId)
+
   return (
-    <AuthContext.Provider value={{ user, loading, enrollmentId, login, logout }}>
+    <AuthContext.Provider
+      value={{
+        user, loading, enrollment, enrollmentId: enrollment?.id ?? null, settings,
+        refreshEnrollment, saveSettings, login, logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )
@@ -81,4 +98,11 @@ export function useAuth() {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error('useAuth debe usarse dentro de AuthProvider')
   return ctx
+}
+
+/** Inscripción activa. Solo dentro de ProtectedRoute, que garantiza que existe. */
+export function useEnrollment(): Enrollment {
+  const { enrollment } = useAuth()
+  if (!enrollment) throw new Error('useEnrollment debe usarse dentro de ProtectedRoute')
+  return enrollment
 }

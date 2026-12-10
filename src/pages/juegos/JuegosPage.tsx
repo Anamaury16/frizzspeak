@@ -5,7 +5,7 @@ import { getGames, getGameRecords, getBestScore } from '../../services/games'
 import PageHeader from '../../components/layout/PageHeader'
 import type { Game, GameRecord, GameId } from '../../types'
 import SkeletonCard from '../../components/ui/SkeletonCard'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 const GAME_ICONS: Record<string, string> = {
   word_rush: '⚡',
@@ -24,7 +24,7 @@ const GAME_ICONS: Record<string, string> = {
 
 export default function JuegosPage() {
   const navigate = useNavigate()
-  const { enrollmentId } = useAuth()
+  const { id: enrollmentId } = useEnrollment()
   const [games, setGames] = useState<Game[]>([])
   const [records, setRecords] = useState<GameRecord[]>([])
   const [bestScores, setBestScores] = useState<Partial<Record<GameId, number | null>>>({})
@@ -35,7 +35,7 @@ export default function JuegosPage() {
     async function load() {
       const [gamesData, recordsData] = await Promise.all([
         getGames(),
-        getGameRecords(enrollmentId ?? 'enr-1'),
+        getGameRecords(enrollmentId),
       ])
       if (cancelled) return
 
@@ -47,7 +47,7 @@ export default function JuegosPage() {
       const scores: Partial<Record<GameId, number | null>> = {}
       await Promise.all(
         availableGames.map(async g => {
-          scores[g.id] = await getBestScore(enrollmentId ?? 'enr-1', g.id)
+          scores[g.id] = await getBestScore(enrollmentId, g.id)
         }),
       )
       if (!cancelled) {

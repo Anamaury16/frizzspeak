@@ -272,11 +272,18 @@ export interface Quiz {
   timeLimit?: number
 }
 
+export interface QuizAnswer {
+  prompt: string
+  answer: string
+  expected: string
+  correct: boolean
+}
+
 export interface QuizAttempt {
   id: string
   quizId: string
   enrollmentId: string
-  answers: Record<string, string | string[]>
+  answers: QuizAnswer[]
   score: number
   passed: boolean
   completedAt: string
@@ -359,19 +366,7 @@ export interface ErrorPattern {
   count: number
   example: string
   practiceAction: string
-}
-
-// ─── Dominio: Vocabulario personal ──────────────────────────────────────────
-
-export interface SavedWord {
-  id: string
-  enrollmentId: string
-  wordId: string
-  word: Word
-  savedAt: string
-  nextReviewAt: string
-  reviewCount: number
-  confidence: number // 0-5
+  dayId: string
 }
 
 // ─── Dominio: Tareas / Compromisos ──────────────────────────────────────────

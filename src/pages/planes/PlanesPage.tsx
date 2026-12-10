@@ -1,12 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Check, Lock } from 'lucide-react'
 import PageHeader from '../../components/layout/PageHeader'
 import { useToast } from '../../contexts/ToastContext'
-import { getSettings, updateSettings, getCurrentEnrollment } from '../../services/user'
-import SkeletonCard from '../../components/ui/SkeletonCard'
-import type { UserSettings, Enrollment, StudyMode } from '../../types'
-
-const USER_ID = 'user-1'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
+import { updateStudyMode } from '../../services/user'
+import type { StudyMode } from '../../types'
 
 interface ModalityOption {
   value: StudyMode
@@ -18,17 +16,17 @@ const MODALITY_OPTIONS: ModalityOption[] = [
   {
     value: 'intensive',
     label: 'Intensiva',
-    detail: '1 sesión/día · 6 semanas/nivel',
+    detail: '1 clase al día · 6 días por nivel',
   },
   {
     value: 'semi_intensive',
     label: 'Semi-intensiva',
-    detail: '1 sesión c/2 días · 12 semanas/nivel',
+    detail: '1 clase cada 2 días · unos 11 días por nivel',
   },
   {
     value: 'extended',
     label: 'Extendida',
-    detail: '3 veces/semana · 18 semanas/nivel',
+    detail: '3 clases por semana · 2 semanas por nivel',
   },
 ]
 
@@ -131,29 +129,15 @@ function PlanCard({ flag, name, description, available, isActive, comingSoon, ch
 }
 
 export default function PlanesPage() {
-
   const { showToast } = useToast()
+  const { refreshEnrollment } = useAuth()
+  const enrollment = useEnrollment()
 
-  const [_settings, setSettings] = useState<UserSettings | null>(null)
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [selectedMode, setSelectedMode] = useState<StudyMode>('intensive')
+  const currentMode = enrollment.studyMode
+  const [selectedMode, setSelectedMode] = useState<StudyMode>(currentMode)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    Promise.all([
-      getSettings(USER_ID),
-      getCurrentEnrollment(USER_ID),
-    ]).then(([s, enr]) => {
-      setSettings(s)
-      setEnrollment(enr)
-      setSelectedMode((enr?.studyMode ?? 'intensive') as StudyMode)
-      setLoading(false)
-    })
-  }, [])
-
-  const isMidModule = (enrollment?.currentDayNumber ?? 1) > 1
-  const currentMode = (enrollment?.studyMode ?? 'intensive') as StudyMode
+  const isMidModule = enrollment.currentDayNumber > 1
   const modeChanged = selectedMode !== currentMode
 
   async function handleConfirmModality() {
@@ -167,24 +151,14 @@ export default function PlanesPage() {
     }
     setSaving(true)
     try {
-      await updateSettings(USER_ID, { studyMode: selectedMode } as Partial<UserSettings>)
-      setSettings((prev) => prev ? { ...prev } : prev)
+      await updateStudyMode(enrollment.id, selectedMode)
+      await refreshEnrollment()
       showToast('Modalidad actualizada', 'success')
     } catch {
       showToast('Error al actualizar la modalidad', 'error')
     } finally {
       setSaving(false)
     }
-  }
-
-  if (loading) {
-    return (
-      <div className="max-w-4xl mx-auto px-4 md:px-6 py-6 pb-24 space-y-4">
-        <div className="h-8 w-64 bg-night/10 rounded-lg animate-pulse mb-2" />
-        <SkeletonCard lines={5} />
-        <SkeletonCard lines={3} />
-      </div>
-    )
   }
 
   return (
@@ -247,7 +221,7 @@ export default function PlanesPage() {
             {isMidModule && (
               <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200">
                 <p className="text-xs text-amber-700 leading-relaxed">
-                  Estás a mitad del Módulo {enrollment?.currentLevel}. Podrás cambiar la
+                  Estás a mitad del Módulo {enrollment.currentLevel}. Podrás cambiar la
                   modalidad al terminar el módulo.
                 </p>
               </div>

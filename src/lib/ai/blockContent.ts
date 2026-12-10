@@ -7,11 +7,13 @@ export type GeneratedExercise = TaskOutput<'practice'>['exercises'][number]
 export type GeneratedSimulation = TaskOutput<'simulation'>
 export type GeneratedWriting = TaskOutput<'writing'>
 
+export const WORDS_PER_BLOCK = 8
+
 export function generateBlockInput(topic: string, grammarFocus: string, level: Level): Promise<GeneratedInput> {
   return runTask('input', { topic, grammarFocus, level })
 }
 
-export async function generateBlockVocabulary(topic: string, level: Level, count = 8): Promise<GeneratedVocabWord[]> {
+export async function generateBlockVocabulary(topic: string, level: Level, count = WORDS_PER_BLOCK): Promise<GeneratedVocabWord[]> {
   return (await runTask('vocabulary', { topic, level, count })).words
 }
 

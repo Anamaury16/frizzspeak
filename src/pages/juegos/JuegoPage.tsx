@@ -4,7 +4,7 @@ import { ArrowLeft, Trophy, Zap, RotateCcw, Home, CheckCircle2, XCircle, Timer }
 import { saveGameRecord } from '../../services/games'
 import type { GameId } from '../../types'
 import { useToast } from '../../contexts/ToastContext'
-import { useAuth } from '../../contexts/AuthContext'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Word Rush data ──────────────────────────────────────────────────────────
 
@@ -48,13 +48,13 @@ interface ResultScreenProps {
 function ResultScreen({ gameName, gameId, score, wordsFailed, onPlayAgain }: ResultScreenProps) {
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const { enrollmentId } = useAuth()
+  const { id: enrollmentId } = useEnrollment()
   const [saved, setSaved] = useState(false)
 
   useEffect(() => {
     if (saved) return
     setSaved(true)
-    saveGameRecord(enrollmentId ?? 'enr-1', gameId, score, wordsFailed)
+    saveGameRecord(enrollmentId, gameId, score, wordsFailed)
       .then(() => showToast(`¡${score} puntos guardados!`))
       .catch(() => {})
   }, [gameId, score, wordsFailed, saved, showToast])

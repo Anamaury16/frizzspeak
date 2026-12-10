@@ -1,342 +1,41 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import AppBrand from '../../components/ui/AppBrand'
+import AudioPlayer from '../../components/ui/AudioPlayer'
+import LevelUpModal from '../../components/ui/LevelUpModal'
 import { ExitConfirmModal } from '../../components/layout/FocusLayout'
 import { useToast } from '../../contexts/ToastContext'
-import type { ExamSection } from '../../types'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
+import { speechSupported } from '../../lib/speech'
+import { getModule, nextLevel } from '../../services/curriculum'
+import { examRequirements, getModuleProgress } from '../../services/progress'
+import {
+  createExam, EXAM_MIN_SECTION_SCORE, EXAM_PASSING_SCORE, gradeExam, saveExamResult, summarize,
+  type ExamQuestion, type ExamSectionContent,
+} from '../../services/exam'
+import type { ExamSection, ModuleProgress } from '../../types'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type ExamStatus = 'idle' | 'taking' | 'results'
+type ExamStatus = 'idle' | 'preparing' | 'taking' | 'grading' | 'grading_failed' | 'results'
 
-interface ExamQuestion {
-  id: string
-  type: 'multiple_choice' | 'true_false' | 'fill_blank' | 'writing' | 'simulation'
-  prompt: string
-  options?: string[]
-  correctAnswer: string
-  context?: string
-}
-
-interface SectionDef {
+interface SectionMeta {
   id: ExamSection
   label: string
   icon: string
   minutes: number
-  questions: ExamQuestion[]
 }
 
-interface SectionState {
-  id: ExamSection
-  currentQuestion: number
-  answers: Record<string, string>
-  completed: boolean
-}
-
-// ─── Mock Questions ──────────────────────────────────────────────────────────
-
-const readingText =
-  'My name is James. I am 28 years old. I am from London, England. I am a teacher. I love my job!'
-
-const listeningTranscript =
-  'Hello! I am Ana. I am 22 years old. I come from Brazil. My hobby is dancing. I study English every day.'
-
-const SECTIONS: SectionDef[] = [
-  {
-    id: 'reading',
-    label: 'Lectura',
-    icon: '📖',
-    minutes: 15,
-    questions: [
-      {
-        id: 'r1',
-        type: 'multiple_choice',
-        context: readingText,
-        prompt: '¿Cuántos años tiene James?',
-        options: ['26', '27', '28', '30'],
-        correctAnswer: '28',
-      },
-      {
-        id: 'r2',
-        type: 'true_false',
-        prompt: 'James es de Escocia. (James is from Scotland.)',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Falso',
-      },
-      {
-        id: 'r3',
-        type: 'fill_blank',
-        prompt: 'James trabaja como ___ . (James works as a ___)',
-        correctAnswer: 'teacher',
-      },
-      {
-        id: 'r4',
-        type: 'multiple_choice',
-        prompt: '¿Qué ama James? (What does James love?)',
-        options: ['his city', 'his job', 'his age', 'his name'],
-        correctAnswer: 'his job',
-      },
-      {
-        id: 'r5',
-        type: 'true_false',
-        prompt: 'James es de Inglaterra. (James is from England.)',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Verdadero',
-      },
-    ],
-  },
-  {
-    id: 'listening',
-    label: 'Escucha',
-    icon: '🎧',
-    minutes: 15,
-    questions: [
-      {
-        id: 'l1',
-        type: 'multiple_choice',
-        context: listeningTranscript,
-        prompt: '¿Cómo se llama la persona del audio?',
-        options: ['Maria', 'Ana', 'Laura', 'Sofia'],
-        correctAnswer: 'Ana',
-      },
-      {
-        id: 'l2',
-        type: 'true_false',
-        prompt: 'Ana tiene 25 años.',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Falso',
-      },
-      {
-        id: 'l3',
-        type: 'fill_blank',
-        prompt: 'Ana viene de ___ . (Ana comes from ___)',
-        correctAnswer: 'Brazil',
-      },
-      {
-        id: 'l4',
-        type: 'multiple_choice',
-        prompt: '¿Cuál es el hobby de Ana?',
-        options: ['singing', 'dancing', 'reading', 'cooking'],
-        correctAnswer: 'dancing',
-      },
-      {
-        id: 'l5',
-        type: 'true_false',
-        prompt: 'Ana estudia inglés todos los días.',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Verdadero',
-      },
-    ],
-  },
-  {
-    id: 'grammar',
-    label: 'Gramática',
-    icon: '📝',
-    minutes: 20,
-    questions: [
-      {
-        id: 'g1',
-        type: 'multiple_choice',
-        prompt: 'Completa: "She ___ a doctor."',
-        options: ['am', 'is', 'are', 'be'],
-        correctAnswer: 'is',
-      },
-      {
-        id: 'g2',
-        type: 'fill_blank',
-        prompt: 'Escribe el artículo correcto: "___ apple a day keeps the doctor away."',
-        correctAnswer: 'An',
-      },
-      {
-        id: 'g3',
-        type: 'true_false',
-        prompt: '"They is students" es una oración correcta.',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Falso',
-      },
-      {
-        id: 'g4',
-        type: 'multiple_choice',
-        prompt: '¿Cuál es el pronombre posesivo correcto? "This is ___ book." (the book belongs to her)',
-        options: ['her', 'hers', 'she', 'his'],
-        correctAnswer: 'her',
-      },
-      {
-        id: 'g5',
-        type: 'multiple_choice',
-        prompt: 'Completa: "We ___ from Colombia."',
-        options: ['am', 'is', 'are', 'be'],
-        correctAnswer: 'are',
-      },
-    ],
-  },
-  {
-    id: 'vocabulary',
-    label: 'Vocabulario',
-    icon: '📖',
-    minutes: 15,
-    questions: [
-      {
-        id: 'v1',
-        type: 'multiple_choice',
-        prompt: '¿Cómo se dice "familia" en inglés?',
-        options: ['friend', 'family', 'father', 'female'],
-        correctAnswer: 'family',
-      },
-      {
-        id: 'v2',
-        type: 'multiple_choice',
-        prompt: '¿Qué significa "teacher"?',
-        options: ['alumno', 'director', 'profesor', 'compañero'],
-        correctAnswer: 'profesor',
-      },
-      {
-        id: 'v3',
-        type: 'fill_blank',
-        prompt: 'Escribe en inglés: "libro" = ___',
-        correctAnswer: 'book',
-      },
-      {
-        id: 'v4',
-        type: 'multiple_choice',
-        prompt: '¿Cuál de estas palabras significa "casa"?',
-        options: ['hotel', 'house', 'hospital', 'holiday'],
-        correctAnswer: 'house',
-      },
-      {
-        id: 'v5',
-        type: 'true_false',
-        prompt: '"Hello" y "Hi" son saludos informales en inglés.',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Verdadero',
-      },
-    ],
-  },
-  {
-    id: 'writing',
-    label: 'Escritura',
-    icon: '✍️',
-    minutes: 15,
-    questions: [
-      {
-        id: 'w1',
-        type: 'writing',
-        prompt:
-          'Escribe 5 oraciones presentándote: nombre, edad, país, trabajo o estudio y un hobby. (Write 5 sentences introducing yourself: name, age, country, job/study and a hobby.)',
-        correctAnswer: '',
-      },
-      {
-        id: 'w2',
-        type: 'multiple_choice',
-        prompt: 'Selecciona la oración correctamente escrita:',
-        options: [
-          'i am from colombia.',
-          'I am from Colombia.',
-          'I Am From Colombia.',
-          'i Am from colombia.',
-        ],
-        correctAnswer: 'I am from Colombia.',
-      },
-      {
-        id: 'w3',
-        type: 'fill_blank',
-        prompt: 'Completa correctamente: "My name ___ Carlos."',
-        correctAnswer: 'is',
-      },
-      {
-        id: 'w4',
-        type: 'true_false',
-        prompt: 'En inglés, las oraciones empiezan siempre con mayúscula.',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Verdadero',
-      },
-      {
-        id: 'w5',
-        type: 'multiple_choice',
-        prompt: 'Ordena: "student / am / I / a" → ¿cuál es la forma correcta?',
-        options: ['Am I a student.', 'I am a student.', 'A student I am.', 'I a am student.'],
-        correctAnswer: 'I am a student.',
-      },
-    ],
-  },
-  {
-    id: 'simulation',
-    label: 'Simulación',
-    icon: '💬',
-    minutes: 10,
-    questions: [
-      {
-        id: 's1',
-        type: 'simulation',
-        context: 'Interviewer: "Hello! What is your name?"',
-        prompt: 'Responde en inglés al entrevistador. Escribe tu respuesta:',
-        correctAnswer: '',
-      },
-      {
-        id: 's2',
-        type: 'simulation',
-        context: 'Interviewer: "Nice to meet you! Where are you from?"',
-        prompt: 'Responde en inglés:',
-        correctAnswer: '',
-      },
-      {
-        id: 's3',
-        type: 'simulation',
-        context: 'Interviewer: "What do you do? Are you a student or do you work?"',
-        prompt: 'Responde en inglés:',
-        correctAnswer: '',
-      },
-      {
-        id: 's4',
-        type: 'multiple_choice',
-        prompt: 'El entrevistador pregunta "How old are you?" ¿Cuál es la respuesta más correcta?',
-        options: [
-          'I have 25 years.',
-          'I am 25 years old.',
-          'My age is 25 years.',
-          'Years I have 25.',
-        ],
-        correctAnswer: 'I am 25 years old.',
-      },
-      {
-        id: 's5',
-        type: 'true_false',
-        prompt:
-          'En una presentación formal, "Nice to meet you" es una frase apropiada para saludar.',
-        options: ['Verdadero', 'Falso'],
-        correctAnswer: 'Verdadero',
-      },
-    ],
-  },
+const SECTIONS: SectionMeta[] = [
+  { id: 'reading', label: 'Lectura', icon: '📖', minutes: 15 },
+  { id: 'listening', label: 'Escucha', icon: '🎧', minutes: 15 },
+  { id: 'grammar', label: 'Gramática', icon: '📝', minutes: 20 },
+  { id: 'vocabulary', label: 'Vocabulario', icon: '🔤', minutes: 15 },
+  { id: 'writing', label: 'Escritura', icon: '✍️', minutes: 15 },
+  { id: 'simulation', label: 'Simulación', icon: '💬', minutes: 10 },
 ]
 
-// ─── Fixed demo scores ────────────────────────────────────────────────────────
-
-const DEMO_SCORES: Record<ExamSection, number> = {
-  reading: 85,
-  listening: 78,
-  grammar: 88,
-  vocabulary: 92,
-  writing: 80,
-  simulation: 82,
-}
-
-const TOTAL_DEMO_SCORE = Math.round(
-  Object.values(DEMO_SCORES).reduce((a, b) => a + b, 0) / Object.values(DEMO_SCORES).length,
-)
-
-// ─── Requirements ─────────────────────────────────────────────────────────────
-
-interface Requirement {
-  label: string
-  met: boolean
-}
-
-const DEMO_REQUIREMENTS: Requirement[] = [
-  { label: '6 días aprobados', met: false },
-  { label: 'Repaso al día', met: true },
-  { label: 'Notas completas', met: false },
-]
+const EXAM_SECONDS = 90 * 60
 
 // ─── Helper: format seconds ───────────────────────────────────────────────────
 
@@ -355,7 +54,7 @@ function SectionTab({
   completed,
   onClick,
 }: {
-  section: SectionDef
+  section: SectionMeta
   index: number
   currentIndex: number
   completed: boolean
@@ -396,53 +95,56 @@ function QuestionRenderer({
   onAnswer: (val: string) => void
 }) {
   if (question.type === 'multiple_choice' || question.type === 'true_false') {
-    const opts = question.options ?? []
+    const opts = question.type === 'true_false'
+      ? [{ value: 'true', label: 'Verdadero' }, { value: 'false', label: 'Falso' }]
+      : (question.options ?? []).map(o => ({ value: o, label: o }))
     return (
       <div className="flex flex-col gap-3">
         {opts.map(opt => (
           <button
-            key={opt}
-            onClick={() => onAnswer(opt)}
+            key={opt.value}
+            onClick={() => onAnswer(opt.value)}
             className={[
               'w-full text-left px-4 py-3 rounded-xl border text-sm font-medium transition-all focus:outline-none focus:ring-2 focus:ring-glacier/50',
-              answer === opt
+              answer === opt.value
                 ? 'bg-glacier text-white border-glacier shadow-sm'
                 : 'bg-white border-ice text-night hover:bg-ice hover:border-glacier/40',
             ].join(' ')}
           >
-            {opt}
+            {opt.label}
           </button>
         ))}
       </div>
     )
   }
 
-  if (question.type === 'fill_blank' || question.type === 'writing' || question.type === 'simulation') {
-    const isLong = question.type === 'writing' || question.type === 'simulation'
-    return isLong ? (
-      <textarea
-        value={answer}
-        onChange={e => onAnswer(e.target.value)}
-        placeholder={
-          question.type === 'writing'
-            ? 'Escribe tus oraciones aquí...'
-            : 'Escribe tu respuesta aquí...'
-        }
-        rows={6}
-        className="w-full px-4 py-3 rounded-xl border border-ice bg-white text-night text-sm resize-none focus:outline-none focus:ring-2 focus:ring-glacier/50 placeholder:text-night/30"
-      />
-    ) : (
-      <input
-        type="text"
-        value={answer}
-        onChange={e => onAnswer(e.target.value)}
-        placeholder="Escribe tu respuesta..."
-        className="w-full px-4 py-3 rounded-xl border border-ice bg-white text-night text-sm focus:outline-none focus:ring-2 focus:ring-glacier/50 placeholder:text-night/30"
-      />
+  if (question.type === 'open') {
+    const words = answer.trim().split(/\s+/).filter(Boolean).length
+    return (
+      <div className="flex flex-col gap-2">
+        <textarea
+          value={answer}
+          onChange={e => onAnswer(e.target.value)}
+          placeholder="Escribe tu respuesta en inglés..."
+          rows={6}
+          className="w-full px-4 py-3 rounded-xl border border-ice bg-white text-night text-sm resize-none focus:outline-none focus:ring-2 focus:ring-glacier/50 placeholder:text-night/30"
+        />
+        <p className={`text-xs ${words >= question.minWords ? 'text-green-600' : 'text-night/50'}`}>
+          {words} de {question.minWords} palabras como mínimo
+        </p>
+      </div>
     )
   }
 
-  return null
+  return (
+    <input
+      type="text"
+      value={answer}
+      onChange={e => onAnswer(e.target.value)}
+      placeholder="Escribe tu respuesta..."
+      className="w-full px-4 py-3 rounded-xl border border-ice bg-white text-night text-sm focus:outline-none focus:ring-2 focus:ring-glacier/50 placeholder:text-night/30"
+    />
+  )
 }
 
 // ─── Score bar ────────────────────────────────────────────────────────────────
@@ -470,97 +172,145 @@ function ScoreBar({ label, icon, score, minPassing }: { label: string; icon: str
 // ─── Main Component ──────────────────────────────────────────────────────────
 
 export default function ExamenPage() {
-  const { modulo } = useParams<{ modulo: string }>()
+  const { modulo = 'a1' } = useParams<{ modulo: string }>()
   const navigate = useNavigate()
   const { showToast } = useToast()
+  const { user, refreshEnrollment } = useAuth()
+  const enrollment = useEnrollment()
 
+  const module = getModule(`mod-${modulo}`)
+  const [progress, setProgress] = useState<ModuleProgress | null>(null)
   const [status, setStatus] = useState<ExamStatus>('idle')
-  const [currentSectionIndex, setCurrentSectionIndex] = useState(0)
-  const [sectionStates, setSectionStates] = useState<SectionState[]>(
-    SECTIONS.map(s => ({
-      id: s.id,
-      currentQuestion: 0,
-      answers: {},
-      completed: false,
-    })),
-  )
-  const [timeLeft, setTimeLeft] = useState(5400) // 90 min
+  const [sections, setSections] = useState<ExamSectionContent[]>([])
+  const [sectionIndex, setSectionIndex] = useState(0)
+  const [questionIndex, setQuestionIndex] = useState(0)
+  const [reached, setReached] = useState(0)
+  const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [scores, setScores] = useState<Record<ExamSection, number> | null>(null)
+  const [deadline, setDeadline] = useState(0)
+  const [timeLeft, setTimeLeft] = useState(EXAM_SECONDS)
   const [showExitModal, setShowExitModal] = useState(false)
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [showLevelUp, setShowLevelUp] = useState(false)
 
-  const level = (modulo ?? 'a1').toUpperCase()
+  const level = module?.level ?? 'A1'
+  const next = nextLevel(level)
 
-  // Timer
+  useEffect(() => {
+    let cancelled = false
+    getModuleProgress(enrollment, `mod-${modulo}`)
+      .then(p => { if (!cancelled) setProgress(p) })
+      .catch(err => {
+        console.error(err)
+        if (!cancelled) showToast('No pudimos cargar tu progreso. Revisa tu conexión.', 'error')
+      })
+    return () => { cancelled = true }
+  }, [modulo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reloj: se compara con la hora límite porque los navegadores frenan los
+  // temporizadores de las pestañas en segundo plano.
   useEffect(() => {
     if (status !== 'taking') return
-    timerRef.current = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!)
-          handleAutoSubmit()
-          return 0
-        }
-        return prev - 1
-      })
+    const timer = setInterval(() => {
+      setTimeLeft(Math.max(0, Math.round((deadline - Date.now()) / 1000)))
     }, 1000)
-    return () => clearInterval(timerRef.current!)
-  }, [status])
+    return () => clearInterval(timer)
+  }, [status, deadline])
 
-  const handleAutoSubmit = useCallback(() => {
-    showToast('Tiempo agotado. Se envió el examen.', 'info')
-    setStatus('results')
-  }, [showToast])
+  useEffect(() => {
+    if (status !== 'taking' || timeLeft > 0) return
+    showToast('Se acabó el tiempo. Calificando lo que respondiste…', 'info')
+    void submit()
+  }, [status, timeLeft]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const currentSection = SECTIONS[currentSectionIndex]
-  const currentState = sectionStates[currentSectionIndex]
-  const currentQuestion = currentSection.questions[currentState.currentQuestion]
-  const currentAnswer = currentState.answers[currentQuestion?.id ?? ''] ?? ''
-
-  function setAnswer(questionId: string, value: string) {
-    setSectionStates(prev =>
-      prev.map((st, i) =>
-        i === currentSectionIndex
-          ? { ...st, answers: { ...st.answers, [questionId]: value } }
-          : st,
-      ),
-    )
-  }
-
-  function goNextQuestion() {
-    const section = SECTIONS[currentSectionIndex]
-    const state = sectionStates[currentSectionIndex]
-    if (state.currentQuestion < section.questions.length - 1) {
-      setSectionStates(prev =>
-        prev.map((st, i) =>
-          i === currentSectionIndex ? { ...st, currentQuestion: st.currentQuestion + 1 } : st,
-        ),
-      )
+  async function start() {
+    if (!module) return
+    setStatus('preparing')
+    try {
+      setSections(await createExam(module))
+      setAnswers({})
+      setScores(null)
+      setSectionIndex(0)
+      setQuestionIndex(0)
+      setReached(0)
+      setTimeLeft(EXAM_SECONDS)
+      setDeadline(Date.now() + EXAM_SECONDS * 1000)
+      setStatus('taking')
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos preparar el examen. Inténtalo de nuevo en un momento.', 'error')
+      setStatus('idle')
     }
   }
 
-  function completeSection() {
-    setSectionStates(prev =>
-      prev.map((st, i) => (i === currentSectionIndex ? { ...st, completed: true } : st)),
-    )
-    if (currentSectionIndex < SECTIONS.length - 1) {
-      setCurrentSectionIndex(prev => prev + 1)
-    } else {
-      clearInterval(timerRef.current!)
+  async function submit() {
+    if (!user) return
+    setStatus('grading')
+    try {
+      // Si ya se calificó y solo falló el guardado, no se vuelve a calificar.
+      const result = scores ?? await gradeExam(sections, answers, level)
+      setScores(result)
+      await saveExamResult(user, enrollment, level, result)
+      const levelUp = summarize(result).passed && next !== null && level === enrollment.currentLevel
+      await refreshEnrollment()
       setStatus('results')
+      setShowLevelUp(levelUp)
+    } catch (err) {
+      console.error(err)
+      setStatus('grading_failed')
     }
   }
 
-  const isLastQuestion = currentState.currentQuestion === currentSection.questions.length - 1
-  const progressPercent = Math.round(
-    ((currentSectionIndex + (currentState.completed ? 1 : 0)) / SECTIONS.length) * 100,
-  )
+  function goTo(section: number) {
+    setSectionIndex(section)
+    setQuestionIndex(0)
+    setReached(r => Math.max(r, section))
+  }
 
-  const totalMet = DEMO_REQUIREMENTS.filter(r => r.met).length
-  const allMet = totalMet === DEMO_REQUIREMENTS.length
+  const requirements = progress ? examRequirements(progress) : []
+  const allMet = progress !== null && requirements.every(r => r.met)
+
+  if (!module) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-snow">
+        <p className="text-night font-semibold">Este examen no existe.</p>
+        <button onClick={() => navigate('/ruta')} className="text-glacier font-semibold text-sm hover:underline">
+          Volver a Mi ruta
+        </button>
+      </div>
+    )
+  }
+
+  // ── Calificando ─────────────────────────────────────────────────────────────
+
+  if (status === 'grading' || status === 'grading_failed') {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-snow px-4 text-center">
+        {status === 'grading' ? (
+          <>
+            <div className="w-10 h-10 rounded-full border-4 border-glacier border-t-transparent animate-spin" />
+            <p className="text-night font-semibold">Calificando tu examen…</p>
+          </>
+        ) : (
+          <>
+            <p className="text-night font-semibold">No pudimos terminar de calificar tu examen</p>
+            <p className="text-night/60 text-sm max-w-sm">
+              Tus respuestas siguen aquí. No cierres esta página e inténtalo de nuevo.
+            </p>
+            <button
+              onClick={() => void submit()}
+              className="px-6 py-3 rounded-xl bg-glacier text-white font-semibold text-sm hover:bg-glacier/90 transition-colors"
+            >
+              Reintentar
+            </button>
+          </>
+        )}
+      </div>
+    )
+  }
 
   // ── Idle screen ─────────────────────────────────────────────────────────────
 
-  if (status === 'idle') {
+  if (status === 'idle' || status === 'preparing') {
     return (
       <div className="min-h-screen bg-snow flex flex-col">
         {/* Header */}
@@ -588,7 +338,7 @@ export default function ExamenPage() {
                       Examen de nivel {level}
                     </h1>
                     <p className="text-white/80 text-sm mt-1">
-                      Inglés · Módulo {level} · Principiante
+                      Inglés · Módulo {level}
                     </p>
                   </div>
                 </div>
@@ -603,7 +353,7 @@ export default function ExamenPage() {
                   </div>
                   <div className="flex items-center gap-2 text-night/70">
                     <span>🎯</span>
-                    <span>Para aprobar: 80% total · 70% mínimo por sección</span>
+                    <span>Para aprobar: {EXAM_PASSING_SCORE}% total · {EXAM_MIN_SECTION_SCORE}% mínimo por sección</span>
                   </div>
                 </div>
 
@@ -631,7 +381,7 @@ export default function ExamenPage() {
                     <span className="text-sm font-semibold text-night">Requisitos:</span>
                   </div>
                   <div className="flex flex-col gap-2">
-                    {DEMO_REQUIREMENTS.map(req => (
+                    {requirements.map(req => (
                       <div key={req.label} className="flex items-center gap-2 text-sm">
                         <span className={req.met ? 'text-green-500' : 'text-red-500'}>
                           {req.met ? '✓' : '✗'}
@@ -642,43 +392,40 @@ export default function ExamenPage() {
                       </div>
                     ))}
                   </div>
-                  {!allMet && (
+                  {progress && !allMet && (
                     <p className="mt-3 text-xs text-amber-600 bg-amber-50 rounded-xl px-3 py-2 border border-amber-100">
-                      ⚠️ Completa los requisitos para mejores resultados
+                      Completa los días que faltan para presentar el examen.
                     </p>
                   )}
                 </div>
 
                 {/* CTA */}
                 <button
-                  onClick={() => setStatus('taking')}
-                  className="w-full py-4 rounded-xl bg-glacier text-white font-heading font-bold text-base hover:bg-glacier/90 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 shadow-sm"
+                  onClick={() => void start()}
+                  disabled={!allMet || status === 'preparing'}
+                  className="w-full disabled:opacity-50 disabled:cursor-not-allowed py-4 rounded-xl bg-glacier text-white font-heading font-bold text-base hover:bg-glacier/90 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 shadow-sm"
                 >
-                  Empezar examen
+                  {status === 'preparing' ? 'Preparando tu examen…' : 'Empezar examen'}
                 </button>
               </div>
             </div>
           </div>
         </main>
-
-        {showExitModal && (
-          <ExitConfirmModal
-            onCancel={() => setShowExitModal(false)}
-            onConfirm={() => navigate('/ruta')}
-          />
-        )}
       </div>
     )
   }
 
   // ── Results screen ───────────────────────────────────────────────────────────
 
-  if (status === 'results') {
-    const passed = TOTAL_DEMO_SCORE >= 80
-    const failedSections = SECTIONS.filter(s => DEMO_SCORES[s.id] < 70)
+  if (status === 'results' && scores) {
+    const { total, passed } = summarize(scores)
+    const failedSections = SECTIONS.filter(s => scores[s.id] < EXAM_MIN_SECTION_SCORE)
 
     return (
       <div className="min-h-screen bg-snow flex flex-col">
+        {showLevelUp && next && (
+          <LevelUpModal completedLevel={level} nextLevel={next} onClose={() => setShowLevelUp(false)} />
+        )}
         <header className="flex items-center justify-between px-6 py-4 border-b border-ice bg-white">
           <AppBrand size="sm" />
           <button
@@ -708,7 +455,7 @@ export default function ExamenPage() {
                       : {}
                   }
                 >
-                  {TOTAL_DEMO_SCORE}%
+                  {total}%
                 </div>
                 <div className="flex items-center justify-center gap-2 text-white/90 text-lg font-semibold">
                   <span>{passed ? '✅' : '✗'}</span>
@@ -726,8 +473,8 @@ export default function ExamenPage() {
                         key={s.id}
                         label={s.label}
                         icon={s.icon}
-                        score={DEMO_SCORES[s.id]}
-                        minPassing={70}
+                        score={scores[s.id]}
+                        minPassing={EXAM_MIN_SECTION_SCORE}
                       />
                     ))}
                   </div>
@@ -737,7 +484,7 @@ export default function ExamenPage() {
                   <div className="flex flex-col gap-4">
                     <div className="bg-green-50 border border-green-100 rounded-2xl p-4 text-center">
                       <p className="font-heading font-bold text-green-700 text-lg">
-                        ¡Felicitaciones! Pasaste a A2 🎉
+                        {next ? `¡Felicitaciones! Pasaste a ${next} 🎉` : '¡Felicitaciones! Terminaste el programa 🎉'}
                       </p>
                       <p className="text-sm text-green-600 mt-1">
                         Has completado el nivel {level} con éxito.
@@ -754,7 +501,7 @@ export default function ExamenPage() {
                         onClick={() => navigate('/ruta')}
                         className="flex-1 py-3 rounded-xl border border-ice text-night font-semibold text-sm hover:bg-ice transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50"
                       >
-                        Ir a A2 →
+                        {next ? `Ir a ${next} →` : 'Volver a Mi ruta →'}
                       </button>
                     </div>
                   </div>
@@ -781,7 +528,7 @@ export default function ExamenPage() {
 
                     <div className="flex flex-col sm:flex-row gap-3">
                       <button
-                        onClick={() => navigate(`/examen/${modulo}`)}
+                        onClick={() => setStatus('idle')}
                         className="flex-1 py-3 rounded-xl bg-glacier text-white font-semibold text-sm hover:bg-glacier/90 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50"
                       >
                         Repetir examen
@@ -803,6 +550,17 @@ export default function ExamenPage() {
     )
   }
 
+  const section = sections[sectionIndex]
+  const meta = SECTIONS[sectionIndex]
+  const question = section?.questions[questionIndex]
+  if (!section || !question) return null
+
+  const isLastQuestion = questionIndex === section.questions.length - 1
+  const isLastSection = sectionIndex === sections.length - 1
+  const totalQuestions = sections.reduce((sum, s) => sum + s.questions.length, 0)
+  const answered = sections.reduce((sum, s) => sum + s.questions.filter(q => answers[q.id]?.trim()).length, 0)
+  const progressPercent = Math.round((answered / totalQuestions) * 100)
+
   // ── Taking screen ────────────────────────────────────────────────────────────
 
   return (
@@ -813,8 +571,8 @@ export default function ExamenPage() {
           <AppBrand size="sm" />
           <div className="flex-1 text-center">
             <span className="text-sm font-semibold text-night hidden sm:inline">
-              Examen {level} — Sección {currentSectionIndex + 1}/{SECTIONS.length}:{' '}
-              {currentSection.label}
+              Examen {level} — Sección {sectionIndex + 1}/{SECTIONS.length}:{' '}
+              {meta.label}
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -853,9 +611,9 @@ export default function ExamenPage() {
               key={s.id}
               section={s}
               index={i}
-              currentIndex={currentSectionIndex}
-              completed={sectionStates[i].completed}
-              onClick={() => setCurrentSectionIndex(i)}
+              currentIndex={sectionIndex}
+              completed={i <= reached}
+              onClick={() => goTo(i)}
             />
           ))}
         </div>
@@ -868,14 +626,13 @@ export default function ExamenPage() {
             {/* Section header */}
             <div className="gradient-glacier px-6 py-4 text-white">
               <div className="flex items-center gap-3">
-                <span className="text-2xl">{currentSection.icon}</span>
+                <span className="text-2xl">{meta.icon}</span>
                 <div>
                   <h2 className="font-heading font-bold text-lg">
-                    Sección {currentSectionIndex + 1}: {currentSection.label}
+                    Sección {sectionIndex + 1}: {meta.label}
                   </h2>
                   <p className="text-white/70 text-sm">
-                    Pregunta {currentState.currentQuestion + 1} de{' '}
-                    {currentSection.questions.length}
+                    Pregunta {questionIndex + 1} de {section.questions.length}
                   </p>
                 </div>
               </div>
@@ -884,13 +641,13 @@ export default function ExamenPage() {
             <div className="px-6 py-6 flex flex-col gap-5">
               {/* Question progress dots */}
               <div className="flex gap-1.5">
-                {currentSection.questions.map((q, qi) => (
+                {section.questions.map((q, qi) => (
                   <div
                     key={q.id}
                     className={`h-1.5 flex-1 rounded-full transition-all ${
-                      qi < currentState.currentQuestion
+                      qi < questionIndex
                         ? 'bg-glacier'
-                        : qi === currentState.currentQuestion
+                        : qi === questionIndex
                           ? 'bg-glacier/50'
                           : 'bg-ice'
                     }`}
@@ -898,54 +655,46 @@ export default function ExamenPage() {
                 ))}
               </div>
 
-              {/* Context (reading passage / listening transcript) */}
-              {currentQuestion.context && (
+              {section.id === 'reading' && section.text && (
+                <div className="bg-ice rounded-xl p-4 text-sm text-night leading-relaxed border-l-4 border-glacier whitespace-pre-line">
+                  {section.text}
+                </div>
+              )}
+              {section.id === 'listening' && section.text && (
+                speechSupported
+                  ? <AudioPlayer text={section.text} label="Escucha el audio. Puedes repetirlo." />
+                  : (
+                    <div className="bg-ice rounded-xl p-4 text-sm text-night leading-relaxed">
+                      <p className="text-xs text-night/50 mb-2">Tu navegador no puede reproducir audio; lee el texto:</p>
+                      {section.text}
+                    </div>
+                  )
+              )}
+              {section.intro && (
                 <div className="bg-ice rounded-xl p-4 text-sm text-night leading-relaxed border-l-4 border-glacier">
-                  {currentSection.id === 'listening' && (
-                    <div className="flex items-center gap-2 mb-2 text-glacier font-semibold text-xs uppercase tracking-wide">
-                      <span>🎧</span>
-                      <span>Transcripción del audio</span>
-                    </div>
-                  )}
-                  {currentSection.id === 'reading' && (
-                    <div className="flex items-center gap-2 mb-2 text-glacier font-semibold text-xs uppercase tracking-wide">
-                      <span>📖</span>
-                      <span>Lee el texto</span>
-                    </div>
-                  )}
-                  <p className="italic">{currentQuestion.context}</p>
+                  {section.intro}
                 </div>
               )}
 
               {/* Question prompt */}
               <div>
                 <p className="text-night font-semibold text-base leading-snug">
-                  {currentQuestion.prompt}
+                  {question.prompt}
                 </p>
               </div>
 
               {/* Answer area */}
               <QuestionRenderer
-                question={currentQuestion}
-                answer={currentAnswer}
-                onAnswer={val => setAnswer(currentQuestion.id, val)}
+                question={question}
+                answer={answers[question.id] ?? ''}
+                onAnswer={val => setAnswers(prev => ({ ...prev, [question.id]: val }))}
               />
 
               {/* Navigation buttons */}
               <div className="flex justify-between items-center pt-2">
                 <button
-                  onClick={() => {
-                    if (currentState.currentQuestion > 0) {
-                      setSectionStates(prev =>
-                        prev.map((st, i) =>
-                          i === currentSectionIndex
-                            ? { ...st, currentQuestion: st.currentQuestion - 1 }
-                            : st,
-                        ),
-                      )
-                    }
-                  }}
-                  disabled={currentState.currentQuestion === 0}
+                  onClick={() => setQuestionIndex(i => i - 1)}
+                  disabled={questionIndex === 0}
                   className="px-4 py-2 text-sm font-semibold text-night/60 hover:text-night disabled:opacity-30 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 rounded-xl"
                 >
                   ← Anterior
@@ -953,17 +702,14 @@ export default function ExamenPage() {
 
                 {isLastQuestion ? (
                   <button
-                    onClick={completeSection}
+                    onClick={() => (isLastSection ? void submit() : goTo(sectionIndex + 1))}
                     className="px-6 py-2.5 rounded-xl bg-glacier text-white font-semibold text-sm hover:bg-glacier/90 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 shadow-sm"
                   >
-                    {currentSectionIndex < SECTIONS.length - 1
-                      ? 'Completar sección →'
-                      : 'Finalizar examen →'}
+                    {isLastSection ? 'Finalizar examen →' : 'Completar sección →'}
                   </button>
                 ) : (
                   <button
-                    onClick={goNextQuestion}
-                    disabled={!currentAnswer && currentQuestion.type !== 'writing' && currentQuestion.type !== 'simulation'}
+                    onClick={() => setQuestionIndex(i => i + 1)}
                     className="px-6 py-2.5 rounded-xl bg-glacier text-white font-semibold text-sm hover:bg-glacier/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 shadow-sm"
                   >
                     Siguiente pregunta →
@@ -977,6 +723,7 @@ export default function ExamenPage() {
 
       {showExitModal && (
         <ExitConfirmModal
+          message="Si sales ahora, perderás las respuestas de este examen."
           onCancel={() => setShowExitModal(false)}
           onConfirm={() => navigate('/ruta')}
         />

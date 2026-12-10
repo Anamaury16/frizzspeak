@@ -1,19 +1,24 @@
-import { Lock, ChevronRight } from 'lucide-react'
+import { Check, Lock, ChevronRight } from 'lucide-react'
+import type { ContentStatus } from '../../types'
 
 interface DayCardProps {
   n: number
   label: string
-  status: 'in_progress' | 'locked' | 'completed'
+  status: ContentStatus
+  onClick: () => void
 }
 
-export default function DayCard({ n, label, status }: DayCardProps) {
-  const isActive = status === 'in_progress'
+export default function DayCard({ n, label, status, onClick }: DayCardProps) {
+  const isDone = status === 'completed'
   const isLocked = status === 'locked'
+  const isActive = !isDone && !isLocked
 
   return (
-    <div
+    <button
+      onClick={onClick}
+      disabled={isLocked}
       className={`
-        flex items-center gap-4 rounded-2xl px-4 py-3.5
+        w-full text-left flex items-center gap-4 rounded-2xl px-4 py-3.5
         border border-transparent bg-white
         transition-all duration-200 cursor-pointer
         hover:shadow-[0_8px_24px_rgba(0,0,0,0.08)] hover:-translate-y-0.5
@@ -30,7 +35,7 @@ export default function DayCard({ n, label, status }: DayCardProps) {
             : { background: '#F3F4F6', color: '#9CA3AF' }
         }
       >
-        {isLocked ? <Lock className="w-4 h-4" /> : n}
+        {isLocked ? <Lock className="w-4 h-4" /> : isDone ? <Check className="w-4 h-4 text-success" /> : n}
       </div>
 
       <div className="flex-1 min-w-0">
@@ -44,7 +49,7 @@ export default function DayCard({ n, label, status }: DayCardProps) {
         )}
         {isActive && (
           <p className="text-xs mt-0.5 font-medium" style={{ color: '#1E88FF' }}>
-            En curso
+            {status === 'in_progress' ? 'En curso' : 'Disponible'}
           </p>
         )}
       </div>
@@ -52,6 +57,6 @@ export default function DayCard({ n, label, status }: DayCardProps) {
       {isActive && (
         <ChevronRight className="w-4 h-4 shrink-0" style={{ color: '#8B5CF6' }} />
       )}
-    </div>
+    </button>
   )
 }

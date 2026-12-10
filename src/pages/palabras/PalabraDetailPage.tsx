@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -10,8 +10,10 @@ import {
   CalendarClock,
   ChevronRight,
 } from 'lucide-react'
-import type { Word, WordType, CEFRLevel, WordStatus } from '../../types'
-import { getWord } from '../../services/words'
+import type { WordType, CEFRLevel, WordStatus } from '../../types'
+import { getWord, saveWords, type LearnedWord } from '../../services/words'
+import { useEnrollment } from '../../contexts/AuthContext'
+import { daysBetween } from '../../lib/dates'
 import AudioPlayer from '../../components/ui/AudioPlayer'
 import EmptyState from '../../components/ui/EmptyState'
 import SkeletonCard from '../../components/ui/SkeletonCard'
@@ -38,29 +40,17 @@ const levelColors: Record<CEFRLevel, string> = {
   C1: 'bg-pink-100 text-pink-700',
 }
 
-const wordStatusById: Record<string, WordStatus> = {
-  'w-001': 'mastered',
-  'w-002': 'mastered',
-  'w-003': 'learning',
-  'w-004': 'mastered',
-  'w-005': 'learning',
-  'w-006': 'learning',
-  'w-007': 'mastered',
-  'w-008': 'mastered',
-  'w-009': 'new',
-  'w-010': 'learning',
-  'w-011': 'learning',
-  'w-012': 'new',
-}
-
 const statusConfig: Record<WordStatus, { label: string; dotColor: string }> = {
   new:      { label: 'Nueva',        dotColor: 'bg-glacier' },
   learning: { label: 'Aprendiendo',  dotColor: 'bg-[#F59E0B]' },
   mastered: { label: 'Dominada',     dotColor: 'bg-[#22C55E]' },
 }
 
-function getWordStatus(wordId: string): WordStatus {
-  return wordStatusById[wordId] ?? 'new'
+function describeReview(item: LearnedWord): string {
+  if (!item.saved || !item.nextReviewAt) return 'Sin programar'
+  const days = daysBetween(new Date(), new Date(item.nextReviewAt))
+  if (days <= 0) return 'Hoy'
+  return days === 1 ? 'Mañana' : `En ${days} días`
 }
 
 // ─── Section card ─────────────────────────────────────────────────────────────
@@ -96,20 +86,39 @@ export default function PalabraDetailPage() {
   const navigate = useNavigate()
   const { showToast } = useToast()
 
-  const [word, setWord] = useState<Word | null>(null)
+  const { id: enrollmentId } = useEnrollment()
+  const [item, setItem] = useState<LearnedWord | null>(null)
   const [loading, setLoading] = useState(true)
-  const [notFound, setNotFound] = useState(false)
+  const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!id) return
-    setLoading(true)
-    getWord(id)
-      .then(w => {
-        if (!w) setNotFound(true)
-        else setWord(w)
-      })
-      .finally(() => setLoading(false))
-  }, [id])
+    try {
+      setItem(await getWord(enrollmentId, id))
+    } catch (err) {
+      console.error(err)
+      setItem(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [enrollmentId, id])
+
+  useEffect(() => { void load() }, [load])
+
+  async function handleSave() {
+    if (!item) return
+    setSaving(true)
+    try {
+      await saveWords(enrollmentId, [item.word])
+      await load()
+      showToast('Palabra agregada a tu repaso', 'success')
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos guardar la palabra', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -121,7 +130,7 @@ export default function PalabraDetailPage() {
     )
   }
 
-  if (notFound || !word) {
+  if (!item) {
     return (
       <div className="max-w-4xl mx-auto px-4 md:px-6 py-6 pb-24">
         <Link
@@ -142,7 +151,7 @@ export default function PalabraDetailPage() {
     )
   }
 
-  const status = getWordStatus(word.id)
+  const { word, status } = item
   const { label: statusLabel, dotColor } = statusConfig[status]
   const { label: typeLabel, className: typeBadgeClass } = typeBadgeConfig[word.type]
   const hasRelations =
@@ -184,9 +193,9 @@ export default function PalabraDetailPage() {
               </p>
             )}
             <div className="flex items-center gap-2 flex-wrap">
-              {word.audioUrl && <AudioPlayer audioUrl={word.audioUrl} label="US" compact />}
-              {word.audioUrlUK && <AudioPlayer audioUrl={word.audioUrlUK} label="UK" compact />}
-              {word.audioUrlSlow && <AudioPlayer audioUrl={word.audioUrlSlow} label="Lento" compact />}
+              <AudioPlayer text={word.word} accent="us" label="US" compact />
+              <AudioPlayer text={word.word} accent="uk" label="UK" compact />
+              <AudioPlayer text={word.word} rate={0.6} label="Lento" compact />
             </div>
             <p className="text-glacier font-semibold text-xl">{word.translation}</p>
           </div>
@@ -207,6 +216,7 @@ export default function PalabraDetailPage() {
             <blockquote className="border-l-4 border-glacier/30 pl-4">
               <p className="text-night font-medium italic mb-1">"{word.exampleSentence}"</p>
               <p className="text-night/50 text-sm italic">{word.exampleTranslation}</p>
+              <div className="mt-2"><AudioPlayer text={word.exampleSentence} compact label="Escuchar" /></div>
             </blockquote>
           </SectionCard>
 
@@ -321,7 +331,7 @@ export default function PalabraDetailPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-night/50">Próximo repaso</span>
-                <span className="font-medium text-night">Mañana</span>
+                <span className="font-medium text-night">{describeReview(item)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-night/50">Módulo</span>
@@ -340,13 +350,16 @@ export default function PalabraDetailPage() {
               Practicar ahora
               <ChevronRight className="w-4 h-4" />
             </button>
-            <button
-              onClick={() => showToast('Próximamente: esta función estará disponible pronto', 'info')}
-              className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white border border-ice text-night text-sm font-semibold hover:border-glacier/40 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50"
-            >
-              <BookMarked className="w-4 h-4 text-glacier" />
-              Agregar a mis notas
-            </button>
+            {!item.saved && (
+              <button
+                onClick={() => void handleSave()}
+                disabled={saving}
+                className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white border border-ice text-night text-sm font-semibold hover:border-glacier/40 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 disabled:opacity-60"
+              >
+                <BookMarked className="w-4 h-4 text-glacier" />
+                {saving ? 'Guardando…' : 'Agregar a mi repaso'}
+              </button>
+            )}
           </div>
 
         </div>
