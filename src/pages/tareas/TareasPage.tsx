@@ -12,8 +12,8 @@ import {
   Clock,
 } from 'lucide-react'
 import type { Task, TaskType, CEFRLevel } from '../../types'
-import { getTasks, markTaskDone, MIN_TASK_WORDS } from '../../services/tasks'
-import { correctGrammar } from '../../lib/ai/grammar'
+import { getTasks, markTaskDone, MIN_ANSWER_WORDS, referenceFor } from '../../services/tasks'
+import { reviewTaskAnswer } from '../../lib/ai/taskReview'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
 import { useToast } from '../../contexts/ToastContext'
@@ -58,8 +58,10 @@ function PendingTaskCard({
 }: {
   task: Task
   highlighted: boolean
-  onDone: (task: Task, notes: string) => Promise<void>
+  onDone: (task: Task, notes: string) => Promise<string | null>
 }) {
+  const [rejection, setRejection] = useState<string | null>(null)
+  const minWords = MIN_ANSWER_WORDS[task.level]
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (highlighted) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -73,7 +75,7 @@ function PendingTaskCard({
   const handleMark = async () => {
     setSubmitting(true)
     try {
-      await onDone(task, notes.trim())
+      setRejection(await onDone(task, notes.trim()))
     } finally {
       setSubmitting(false)
     }
@@ -95,7 +97,9 @@ function PendingTaskCard({
               {task.level}
             </span>
           </div>
-          <h3 className="font-heading font-bold text-night text-base leading-snug">{task.title}</h3>
+          <h3 className="font-heading font-bold text-night text-base leading-snug">
+            {task.type === 'song' ? '🎵 ' : task.type === 'article' ? '📰 ' : ''}{task.title}
+          </h3>
           {(task.artist || task.platform || task.durationMinutes) && (
             <p className="text-night/40 text-sm mt-0.5">
               {[task.artist, task.platform, formatDuration(task.durationMinutes)]
@@ -120,7 +124,7 @@ function PendingTaskCard({
         <div>
           <div className="flex items-center gap-1.5 mb-1.5 text-night/50">
             <Search className="w-4 h-4" />
-            <p className="text-xs font-semibold uppercase tracking-wide">Qué buscar</p>
+            <p className="text-xs font-semibold uppercase tracking-wide">Intenta usar palabras de tu clase</p>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {task.wordsToFind.map(w => (
@@ -146,41 +150,48 @@ function PendingTaskCard({
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 text-glacier text-sm font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-glacier/50 rounded"
         >
-          Abrir en {task.platform}
+          {task.type === 'song' ? 'Escuchar en' : task.type === 'article' ? 'Leer en' : 'Abrir en'} {task.platform}
           <ExternalLink className="w-3.5 h-3.5" />
         </a>
       )}
 
-      <hr className="border-ice" />
+      <div className="bg-glacier/5 border border-glacier/20 rounded-xl px-4 py-3">
+        <p className="text-xs font-semibold text-glacier uppercase tracking-wide mb-1">Responde en inglés</p>
+        <p className="text-night font-semibold text-sm leading-relaxed">{task.verificationNote}</p>
+      </div>
 
       {/* Notes textarea */}
       <div>
         <div className="flex items-center gap-1.5 mb-2 text-night/50">
           <FileText className="w-4 h-4" />
-          <p className="text-xs font-semibold uppercase tracking-wide">Mis apuntes</p>
+          <p className="text-xs font-semibold uppercase tracking-wide">Tu respuesta</p>
         </div>
         <textarea
           value={notes}
           onChange={e => setNotes(e.target.value)}
-          placeholder={task.verificationNote}
+          placeholder="Write your answer in English..."
           rows={4}
           className="w-full bg-snow border border-ice rounded-xl px-3.5 py-3 text-night text-sm placeholder:text-night/30 resize-none focus:outline-none focus:ring-2 focus:ring-glacier/50 leading-relaxed"
         />
       </div>
 
-      <p className={`text-xs ${words >= MIN_TASK_WORDS ? 'text-green-600' : 'text-night/50'}`}>
-        {words} de {MIN_TASK_WORDS} palabras como mínimo
+      {rejection && (
+        <p className="text-sm bg-red-50 text-red-600 rounded-xl px-4 py-3 whitespace-pre-line">{rejection}</p>
+      )}
+
+      <p className={`text-xs ${words >= minWords ? 'text-green-600' : 'text-night/50'}`}>
+        {words} de {minWords} palabras como mínimo
       </p>
 
       {/* Mark done */}
       <button
         onClick={handleMark}
-        disabled={submitting || words < MIN_TASK_WORDS}
+        disabled={submitting || words < minWords}
         className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-white text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-glacier/50"
         style={{ background: 'linear-gradient(135deg,#1E88FF,#22D3EE)' }}
       >
         <CheckCircle2 className="w-4 h-4" />
-        {submitting ? 'Revisando…' : 'Marcar como hecha'}
+        {submitting ? 'Revisando tu respuesta…' : 'Enviar respuesta'}
       </button>
     </div>
   )
@@ -217,7 +228,7 @@ function CompletedTaskCard({ task }: { task: Task }) {
       {/* User notes */}
       {task.userNotes && (
         <div className="bg-snow rounded-xl px-4 py-3">
-          <p className="text-xs font-semibold text-night/40 uppercase tracking-wide mb-1.5">Tus apuntes</p>
+          <p className="text-xs font-semibold text-night/40 uppercase tracking-wide mb-1.5">Tu respuesta</p>
           <p className="text-night/70 text-sm leading-relaxed">{task.userNotes}</p>
         </div>
       )}
@@ -225,7 +236,7 @@ function CompletedTaskCard({ task }: { task: Task }) {
       {/* Verification result */}
       {task.verificationResult && (
         <div className="bg-green-50 rounded-xl px-4 py-3">
-          <p className="text-xs font-semibold text-[#22C55E] uppercase tracking-wide mb-1.5">Resultado</p>
+          <p className="text-xs font-semibold text-[#22C55E] uppercase tracking-wide mb-1.5">Comentario del profesor</p>
           <p className="text-green-700 text-sm leading-relaxed whitespace-pre-line">{task.verificationResult}</p>
         </div>
       )}
@@ -237,7 +248,7 @@ function CompletedTaskCard({ task }: { task: Task }) {
 
 export default function TareasPage() {
   const { showToast } = useToast()
-  const { id: enrollmentId, currentLevel } = useEnrollment()
+  const { id: enrollmentId } = useEnrollment()
   const { settings } = useAuth()
   const [params] = useSearchParams()
   const highlighted = params.get('tarea')
@@ -264,24 +275,39 @@ export default function TareasPage() {
       .finally(() => setLoading(false))
   }, [enrollmentId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleMarkDone = async (task: Task, notes: string) => {
-    // Comentario de la IA sobre lo que escribió; si no responde, la tarea igual cuenta.
-    const feedback = await correctGrammar(notes, currentLevel, settings.spanishHelpLevel)
-      .then(c => [c.overallFeedback, !c.isCorrect && c.correctedText ? `Versión corregida: ${c.correctedText}` : '']
-        .filter(Boolean).join('\n\n'))
-      .catch(() => '¡Buen trabajo! Tu tarea quedó registrada.')
+  /** Devuelve el motivo si la IA pide rehacer la respuesta; null si quedó hecha. */
+  const handleMarkDone = async (task: Task, notes: string): Promise<string | null> => {
+    const review = await reviewTaskAnswer({
+      level: task.level,
+      help: settings.spanishHelpLevel,
+      kind: task.type === 'song' ? 'song' : 'article',
+      title: task.title,
+      artist: task.artist,
+      question: task.verificationNote,
+      reference: referenceFor(task.title),
+      answer: notes,
+    }).catch(err => {
+      console.error(err)
+      return null // Sin revisión disponible, la tarea igual cuenta.
+    })
+    if (review && !review.accepted) return review.feedback
+    const feedback = review
+      ? [review.feedback, review.correctedText.trim() && review.correctedText.trim() !== notes ? `Versión corregida: ${review.correctedText.trim()}` : '']
+          .filter(Boolean).join('\n\n')
+      : '¡Buen trabajo! Tu tarea quedó registrada.'
     let done: Task
     try {
       done = await markTaskDone(task, notes, feedback)
     } catch (err) {
       console.error(err)
       showToast('No pudimos guardar la tarea. Inténtalo de nuevo.', 'error')
-      return
+      return null
     }
     const remaining = pending.filter(t => t.id !== task.id)
     setPending(remaining)
     setCompleted(c => [done, ...c])
     showToast(remaining.length === 0 ? '¡Tareas al día! Ya puedes seguir con tu ruta.' : '¡Tarea completada!', 'success')
+    return null
   }
 
   return (
