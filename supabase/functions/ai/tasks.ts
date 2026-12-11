@@ -16,6 +16,36 @@ const count = z.number().int().min(1).max(20)
 
 const explainIn = (h?: 'lots' | 'little' | 'none') => (h === 'none' ? 'IN SIMPLE ENGLISH' : 'IN SPANISH')
 
+type LevelName = 'A1' | 'A2' | 'B1' | 'B2' | 'C1'
+
+/** Límites concretos: pedir solo "nivel A1" deja pasar gramática que no han visto. */
+const LEVEL_RULES: Record<LevelName, string> = {
+  A1: `STRICT level limits (absolute beginner, first weeks of English):
+- Allowed grammar ONLY: verb "to be", "have", present simple, "can", possessives, basic adjectives, there is/are, imperatives
+- FORBIDDEN: any past, future, perfect or continuous tense, conditionals, passive, comparatives, phrasal verbs, idioms, relative clauses
+- Only the 500 most common English words (family, colors, numbers, food, house, school, animals, clothes)
+- Sentences of 3 to 7 words`,
+  A2: `STRICT level limits (elementary):
+- Allowed grammar: everything in A1 plus past simple, going to / will, comparatives and superlatives, should / must / have to, present continuous
+- FORBIDDEN: present perfect, past perfect, passive, conditionals, reported speech, idioms
+- Only the 1500 most common English words
+- Sentences of 4 to 10 words`,
+  B1: `Level limits (intermediate): present perfect, first and second conditionals, simple passive and modals are welcome. Avoid inversion, mixed conditionals and rare vocabulary. Sentences of 7 to 14 words. It must be clearly harder than elementary English.`,
+  B2: `Level limits (upper intermediate): use past perfect, reported speech, relative clauses, third conditional and precise professional vocabulary. Sentences of 9 to 18 words. Avoid beginner-level content.`,
+  C1: `Level limits (advanced): use inversion, cleft sentences, mixed conditionals, nuanced connectors, idiomatic and formal vocabulary. Sentences of 12 to 22 words. Avoid beginner and intermediate-level content.`,
+}
+
+const ERROR_KINDS: Record<LevelName, string> = {
+  A1: 'verb "to be" (I is), present simple third person (She have, He like), a/an, possessives (he book / his book), "to be" for age (I have 20 years old), plural nouns (two cat). Every sentence must be in the present',
+  A2: 'irregular past (I goed), past simple after did (Did she went), comparatives (gooder), modals (He must goes), much/many, prepositions of time (in Monday)',
+  B1: 'present perfect with since/for, conditionals (If I will have), passive participles (was wrote), fixed prepositions (depends of), gerund after certain verbs (enjoy to swim)',
+  B2: 'past perfect, reported speech tense, third conditional (If I would have known), relative pronouns (the man which), verb patterns (suggested to go)',
+  C1: 'inversion (Not only he was), subjunctive (essential that he is), mixed conditionals, agreement with complex subjects, subtle fixed prepositions. Never use collective nouns (committee, team) or "data" as the subject: both forms are accepted',
+}
+
+const STORY_SIZE: Record<LevelName, number> = { A1: 4, A2: 5, B1: 6, B2: 6, C1: 7 }
+const ESCAPE_SIZE: Record<LevelName, number> = { A1: 3, A2: 4, B1: 5, B2: 5, C1: 6 }
+
 // ─── Respuestas ───────────────────────────────────────────────────────────────
 
 const InputSchema = z.object({
@@ -348,23 +378,26 @@ Question rules:
     prompt: ({ level }) => `Create 8 items for a "find the grammar mistake" game for a Spanish-speaking ${level} student.
 
 For each item:
-- correctSentence: a correct, natural English sentence (5-12 words, varied everyday topics)
+- correctSentence: a correct, natural English sentence on varied topics
 - wrongSentence: the same sentence with exactly ONE word replaced by another single word. Same number of words, same order, everything else identical
 - explanation: one short sentence IN SPANISH explaining the rule
 
-The replacement must be a clear grammar error that no native speaker would accept, never a matter of style. Use only these kinds: subject-verb agreement (She have), verb tense or form (I goed, He can swims), "to be" vs "have" for age (I have 20 years old), fixed prepositions (depends of, married with), a/an, much/many, possessives (he/his), since/for.`,
+The replacement must be a clear grammar error that no native speaker would accept, never a matter of style. Use only these kinds: ${ERROR_KINDS[level]}.
+
+${LEVEL_RULES[level]}`,
   }),
 
   gameStory: task({
     provider: 'gemini',
     input: z.object({ level }),
     output: StorySchema,
-    prompt: ({ level }) => `Write a very short original story in English for a ${level} student, as exactly 6 sentences in chronological order.
+    prompt: ({ level }) => `Write a very short original story in English for a ${level} student, as exactly ${STORY_SIZE[level]} sentences in chronological order.
 
-- Each sentence is 6-16 words
 - Only one order must make sense: use time markers and references (then, after that, finally, she, it...)
 - title: a short title in English that does not reveal the order
-- Do not number the sentences`,
+- Do not number the sentences
+
+${LEVEL_RULES[level]}`,
   }),
 
   gameEscape: task({
@@ -374,12 +407,14 @@ The replacement must be a clear grammar error that no native speaker would accep
     prompt: ({ level }) => `Create an escape room text adventure in English for a ${level} student.
 
 - intro: 1-2 sentences in English setting the scene
-- puzzles: exactly 5 puzzles that progress through the rooms until the exit. Each one has:
+- puzzles: exactly ${ESCAPE_SIZE[level]} puzzles that progress through the rooms until the exit. Each one has:
   - scene: 1-3 sentences in English describing what the player finds (a note, a sign, a locked box...)
   - question: an English question that is answered by understanding the scene, its vocabulary or its grammar
   - options: exactly 4 different answers
   - correctAnswer: copied exactly from options; only one can be correct
-  - hint: a short hint IN SPANISH that does not give away the answer`,
+  - hint: a short hint IN SPANISH that does not give away the answer
+
+${LEVEL_RULES[level]}`,
   }),
 
   correction: task({

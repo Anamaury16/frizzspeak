@@ -4,32 +4,43 @@ import AudioPlayer from '../../components/ui/AudioPlayer'
 import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 import { bareWord } from '../../lib/ai/games'
 import { speak } from '../../lib/speech'
-import { LEVELS } from '../../services/curriculum'
 import { getWords } from '../../services/words'
 import type { Word } from '../../types'
+import { DIFFICULTY } from './difficulty'
+import { wordBankFor } from './wordBank'
 import { card, Choices, Feedback, GameData, GameFrame, primaryButton, ResultScreen, shuffle } from './shared'
 
 // Juegos que usan las palabras del estudiante y las del catálogo de su nivel.
 
-/** Palabras hasta el nivel actual, con las guardadas por el estudiante primero. */
+/**
+ * Palabras del nivel actual: primero las guardadas en clase, luego las del curso
+ * que ya tocaba ver y al final las del banco del nivel. Nada de temas futuros.
+ */
 export function useWordPool(): () => Promise<Word[]> {
   const enrollment = useEnrollment()
   return async () => {
-    const max = LEVELS.indexOf(enrollment.currentLevel)
-    const all = (await getWords(enrollment.id)).filter(w => LEVELS.indexOf(w.word.level) <= max)
-    return [...shuffle(all.filter(w => w.saved)), ...shuffle(all.filter(w => !w.saved))].map(w => w.word)
+    const mine = (await getWords(enrollment.id)).filter(({ word, saved }) =>
+      word.level === enrollment.currentLevel && (saved || word.dayNumber <= enrollment.currentDayNumber),
+    )
+    const ordered = [
+      ...shuffle(mine.filter(w => w.saved).map(w => w.word)),
+      ...shuffle([...mine.filter(w => !w.saved).map(w => w.word), ...wordBankFor(enrollment.currentLevel)]),
+    ]
+    return [...new Map(ordered.map(w => [w.word.toLowerCase(), w])).values()]
   }
+}
+
+function useDifficulty() {
+  return DIFFICULTY[useEnrollment().currentLevel]
 }
 
 // ─── Listening Bingo ──────────────────────────────────────────────────────────
 
-const BINGO_CARD = 9
-const BINGO_EXTRA = 3
-
 function BingoRound({ words, onReplay }: { words: Word[]; onReplay: () => void }) {
   const { settings } = useAuth()
-  const [board] = useState(() => shuffle(words.slice(0, BINGO_CARD)))
-  const [calls] = useState(() => shuffle(words.slice(0, BINGO_CARD + BINGO_EXTRA)))
+  const { bingoCard, bingoExtra, speechRate } = useDifficulty()
+  const [board] = useState(() => shuffle(words.slice(0, bingoCard)))
+  const [calls] = useState(() => shuffle(words.slice(0, bingoCard + bingoExtra)))
   const [started, setStarted] = useState(false)
   const [turn, setTurn] = useState(0)
   const [marked, setMarked] = useState<Set<string>>(new Set())
@@ -40,7 +51,7 @@ function BingoRound({ words, onReplay }: { words: Word[]; onReplay: () => void }
 
   useEffect(() => {
     if (!started || !called) return
-    return speak(called.word, { accent: settings.audioAccent, rate: settings.defaultPlaybackSpeed, onEnd: () => {} })
+    return speak(called.word, { accent: settings.audioAccent, rate: speechRate, onEnd: () => {} })
   }, [started, called]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!started) {
@@ -60,7 +71,7 @@ function BingoRound({ words, onReplay }: { words: Word[]; onReplay: () => void }
     return (
       <ResultScreen
         gameName="Listening Bingo" gameId="listening_bingo" score={score} wordsFailed={failed}
-        message={marked.size === BINGO_CARD ? '¡Bingo! Cartón completo' : undefined} onPlayAgain={onReplay}
+        message={marked.size === bingoCard ? '¡Bingo! Cartón completo' : undefined} onPlayAgain={onReplay}
       />
     )
   }
@@ -77,7 +88,7 @@ function BingoRound({ words, onReplay }: { words: Word[]; onReplay: () => void }
   return (
     <GameFrame step={turn} total={calls.length} score={score} label="Palabra">
       <div className="flex justify-center">
-        <AudioPlayer key={called.id} text={called.word} label="Escuchar otra vez" compact />
+        <AudioPlayer key={called.id} text={called.word} rate={speechRate} label="Escuchar otra vez" compact />
       </div>
       <div className="grid grid-cols-3 gap-2">
         {board.map(w => (
@@ -115,15 +126,15 @@ export function ListeningBingo() {
 // ─── Hangman ──────────────────────────────────────────────────────────────────
 
 const ALPHABET = [...'abcdefghijklmnopqrstuvwxyz']
-const LIVES = 6
 
 function HangmanRound({ word, onReplay }: { word: Word; onReplay: () => void }) {
   const target = word.word.toLowerCase()
   const letters = new Set([...target].filter(c => ALPHABET.includes(c)))
-  const [guessed, setGuessed] = useState<Set<string>>(new Set())
+  const { hangmanLives: lives, hangmanFirstLetter } = useDifficulty()
+  const [guessed, setGuessed] = useState<Set<string>>(() => new Set(hangmanFirstLetter ? [...letters].slice(0, 1) : []))
   const misses = [...guessed].filter(c => !letters.has(c)).length
   const won = [...letters].every(c => guessed.has(c))
-  const over = won || misses >= LIVES
+  const over = won || misses >= lives
 
   useEffect(() => {
     if (over) return
@@ -138,7 +149,7 @@ function HangmanRound({ word, onReplay }: { word: Word; onReplay: () => void }) 
   if (over) {
     return (
       <ResultScreen
-        gameName="Hangman" gameId="hangman" score={won ? 100 - misses * 10 : 0} wordsFailed={won ? [] : [word.word]}
+        gameName="Hangman" gameId="hangman" score={won ? Math.round(100 * (1 - misses / (lives + 2))) : 0} wordsFailed={won ? [] : [word.word]}
         message={`La palabra era «${word.word}»: ${word.translation}`} onPlayAgain={onReplay}
       />
     )
@@ -146,8 +157,8 @@ function HangmanRound({ word, onReplay }: { word: Word; onReplay: () => void }) 
   return (
     <div className="max-w-md mx-auto px-4 py-6 flex flex-col gap-6">
       <div className={`${card} text-center flex flex-col gap-4`}>
-        <p className="text-2xl" role="img" aria-label={`Te quedan ${LIVES - misses} vidas`}>
-          {'❤️'.repeat(LIVES - misses)}{'🤍'.repeat(misses)}
+        <p className="text-2xl" role="img" aria-label={`Te quedan ${lives - misses} vidas`}>
+          {'❤️'.repeat(lives - misses)}{'🤍'.repeat(misses)}
         </p>
         <p className="text-sm text-night/60">Pista: <strong className="text-night">{word.translation}</strong></p>
         <p className="flex flex-wrap justify-center gap-x-1.5 gap-y-3" aria-label="Palabra oculta">
@@ -261,12 +272,13 @@ function SentenceRound({ sentence, onResult, onNext }: {
 
 export function SentenceBuilder() {
   const pool = useWordPool()
+  const { sentenceWords: [min, max] } = useDifficulty()
   return (
     <GameData load={async () => {
       const sentences = (await pool())
         .map(w => ({ text: w.exampleSentence.trim().replace(/\s+/g, ' '), translation: w.exampleTranslation }))
         // Una sola oración: con dos habría varios órdenes posibles.
-        .filter(s => !/[.!?]\s/.test(s.text) && s.text.split(' ').length >= 4)
+        .filter(({ text }) => !/[.!?]\s/.test(text) && text.split(' ').length >= min && text.split(' ').length <= max)
       return shuffle(sentences.slice(0, 15)).slice(0, 5)
     }}>
       {(sentences, replay) => <SentenceRounds sentences={sentences} onReplay={replay} />}

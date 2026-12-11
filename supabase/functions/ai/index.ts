@@ -15,7 +15,7 @@ const models = {
   groq: groq(Deno.env.get('GROQ_MODEL') ?? 'openai/gpt-oss-120b'),
 }
 
-const TIMEOUT_MS = 60_000
+const TIMEOUT_MS = 40_000
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -74,12 +74,25 @@ Deno.serve(async (req) => {
     const input = task.input.safeParse(body?.input)
     if (!input.success) return json({ error: 'Datos inválidos' }, 400)
 
-    const { object } = await generateObject({
-      model: models[task.provider],
-      schema: task.output,
-      // Cada tarea valida su propia entrada; TS no puede correlacionar la unión.
-      prompt: (task.prompt as (i: unknown) => string)(input.data),
-      abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+    // Cada tarea valida su propia entrada; TS no puede correlacionar la unión.
+    const prompt = (task.prompt as (i: unknown) => string)(input.data)
+    const generate = async (provider: keyof typeof models) => {
+      const { object } = await generateObject({
+        model: models[provider],
+        schema: task.output,
+        prompt,
+        maxRetries: 1,
+        // El modo estricto de Groq no admite campos opcionales en el esquema.
+        providerOptions: { groq: { strictJsonSchema: false } },
+        abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+      })
+      return object
+    }
+
+    // Los servicios gratuitos se saturan a ratos: si uno falla, responde el otro.
+    const object = await generate(task.provider).catch((err) => {
+      console.error(`"${name}" falló con ${task.provider}, se usa el otro proveedor:`, err)
+      return generate(task.provider === 'gemini' ? 'groq' : 'gemini')
     })
     return json(object)
   } catch (err) {

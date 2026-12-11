@@ -5,6 +5,7 @@ import { getGames, getGameRecords } from '../../services/games'
 import PageHeader from '../../components/layout/PageHeader'
 import type { Game, GameRecord, GameId } from '../../types'
 import SkeletonCard from '../../components/ui/SkeletonCard'
+import { GAME_STEPS } from './difficulty'
 import { useEnrollment } from '../../contexts/AuthContext'
 
 const GAME_ICONS: Record<string, string> = {
@@ -24,7 +25,7 @@ const GAME_ICONS: Record<string, string> = {
 
 export default function JuegosPage() {
   const navigate = useNavigate()
-  const { id: enrollmentId } = useEnrollment()
+  const { id: enrollmentId, currentLevel } = useEnrollment()
   const [games, setGames] = useState<Game[]>([])
   const [records, setRecords] = useState<GameRecord[]>([])
   const [bestScores, setBestScores] = useState<Partial<Record<GameId, number>>>({})
@@ -54,7 +55,6 @@ export default function JuegosPage() {
   }, [enrollmentId])
 
   const totalXP = records.reduce((sum, r) => sum + r.xpEarned, 0)
-  const availableGames = games.filter(g => g.available)
 
   if (loading) {
     return (
@@ -102,13 +102,16 @@ export default function JuegosPage() {
         </div>
       </div>
 
-      {/* Available games */}
-      <section className="mb-8">
-        <h2 className="font-heading font-semibold text-base text-night/60 uppercase tracking-wide text-xs mb-3">
-          Disponibles
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {availableGames.map(game => {
+      <p className="text-sm text-night/60 mb-6">
+        Todos los juegos se adaptan a tu nivel: <strong className="text-glacier">{currentLevel}</strong>. Van de lo más sencillo a lo más exigente.
+      </p>
+
+      {GAME_STEPS.map(step => (
+      <section key={step.title} className="mb-8">
+        <h2 className="font-heading font-bold text-night">{step.title}</h2>
+        <p className="text-sm text-night/50 mb-3">{step.hint}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {step.games.flatMap(id => games.find(g => g.id === id) ?? []).map(game => {
             const best = bestScores[game.id]
             return (
               <button
@@ -142,6 +145,7 @@ export default function JuegosPage() {
           })}
         </div>
       </section>
+      ))}
 
     </div>
     </>

@@ -8,7 +8,9 @@ import {
 } from '../../lib/ai/games'
 import { cleanQuestions, isCorrectAnswer, type SimpleQuestion } from '../../lib/grading'
 import { getModule, moduleIdFor } from '../../services/curriculum'
+import type { CEFRLevel } from '../../types'
 import { collocationsFor, type CollocationPair } from './collocations'
+import { DIFFICULTY } from './difficulty'
 import { card, Choices, Feedback, GameData, GameFrame, primaryButton, ResultScreen, shuffle } from './shared'
 
 // Juegos adaptados al nivel del estudiante, casi todos con contenido de la IA.
@@ -145,12 +147,11 @@ export function StoryOrder() {
 
 // ─── Escape Room ──────────────────────────────────────────────────────────────
 
-const ESCAPE_SECONDS = 15 * 60
-
 function EscapeRound({ room, onReplay }: { room: EscapeRoomContent; onReplay: () => void }) {
+  const minutes = DIFFICULTY[useEnrollment().currentLevel].escapeMinutes
   const [started, setStarted] = useState(false)
   const [deadline, setDeadline] = useState(0)
-  const [left, setLeft] = useState(ESCAPE_SECONDS)
+  const [left, setLeft] = useState(minutes * 60)
   const [index, setIndex] = useState(0)
   const [score, setScore] = useState(0)
   const [tried, setTried] = useState<string[]>([])
@@ -172,11 +173,11 @@ function EscapeRound({ room, onReplay }: { room: EscapeRoomContent; onReplay: ()
           <p className="text-4xl mb-3">🚪</p>
           <p className="text-night leading-relaxed">{room.intro}</p>
           <p className="text-sm text-night/60 mt-4">
-            {room.puzzles.length} enigmas en 15 minutos. Cada error o pista resta puntos.
+            {room.puzzles.length} enigmas en {minutes} minutos. Cada error o pista resta puntos.
           </p>
         </div>
         <button
-          onClick={() => { setDeadline(Date.now() + ESCAPE_SECONDS * 1000); setStarted(true) }}
+          onClick={() => { setDeadline(Date.now() + minutes * 60_000); setStarted(true) }}
           className={primaryButton}
         >
           Entrar
@@ -328,14 +329,12 @@ export function CollocationMatch() {
 
 // ─── Boss Battle ──────────────────────────────────────────────────────────────
 
-const BOSS_HITS = 6
-const HEARTS = 3
-
-function BossRound({ questions, level, onReplay }: { questions: SimpleQuestion[]; level: string; onReplay: () => void }) {
-  const hitsToWin = Math.min(BOSS_HITS, questions.length - HEARTS + 1)
+function BossRound({ questions, level, onReplay }: { questions: SimpleQuestion[]; level: CEFRLevel; onReplay: () => void }) {
+  const { bossHits, bossHearts } = DIFFICULTY[level]
+  const hitsToWin = Math.min(bossHits, questions.length - bossHearts + 1)
   const [index, setIndex] = useState(0)
   const [hits, setHits] = useState(0)
-  const [hearts, setHearts] = useState(HEARTS)
+  const [hearts, setHearts] = useState(bossHearts)
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState<string | null>(null)
   const [failed, setFailed] = useState<string[]>([])
@@ -373,7 +372,7 @@ function BossRound({ questions, level, onReplay }: { questions: SimpleQuestion[]
         </div>
       </div>
       <div className="flex justify-between text-sm">
-        <span role="img" aria-label={`Te quedan ${hearts} vidas`}>{'❤️'.repeat(hearts)}{'🤍'.repeat(HEARTS - hearts)}</span>
+        <span role="img" aria-label={`Te quedan ${hearts} vidas`}>{'❤️'.repeat(hearts)}{'🤍'.repeat(bossHearts - hearts)}</span>
         <span className="font-semibold text-glacier">{score} pts</span>
       </div>
       <p className={`${card} text-night font-semibold`}>{question.prompt}</p>
@@ -413,13 +412,15 @@ function BossRound({ questions, level, onReplay }: { questions: SimpleQuestion[]
 }
 
 export function BossBattle() {
-  const { currentLevel } = useEnrollment()
+  const { currentLevel, currentDayNumber } = useEnrollment()
 
   async function load(): Promise<SimpleQuestion[]> {
-    const days = shuffle((getModule(moduleIdFor(currentLevel))?.days ?? []).filter(d => !d.isReviewDay)).slice(0, 2)
-    const batches = await Promise.all(days.map(d => generateBlockPractice(d.topic, d.grammarFocus, currentLevel, 6)))
+    const days = shuffle((getModule(moduleIdFor(currentLevel))?.days ?? []).filter(d => !d.isReviewDay && d.dayNumber <= currentDayNumber)).slice(0, 2)
+    // Solo temas que el estudiante ya alcanzó. El primer día hay uno solo.
+    const perDay = days.length > 1 ? 6 : 12
+    const batches = await Promise.all(days.map(d => generateBlockPractice(d.topic, d.grammarFocus, currentLevel, perDay)))
     const questions = cleanQuestions(shuffle(batches.flat()), 'boss')
-    if (questions.length < HEARTS + 2) throw new Error('No hay suficientes preguntas para el jefe')
+    if (questions.length < DIFFICULTY[currentLevel].bossHearts + 2) throw new Error('No hay suficientes preguntas para el jefe')
     return questions
   }
 

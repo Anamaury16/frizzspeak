@@ -14,7 +14,7 @@ export const allGames: Game[] = [
   {
     id: 'wordle',
     name: 'Wordle',
-    description: 'Adivina la palabra de 5 letras en 6 intentos. ¡Con palabras comunes!',
+    description: 'Adivina la palabra de 5 letras en 6 intentos. Con palabras de tu nivel.',
     practices: 'Vocabulario, ortografía',
     durationMinutes: 10,
     available: true,
@@ -70,7 +70,7 @@ export const allGames: Game[] = [
   {
     id: 'escape_room',
     name: 'Escape Room',
-    description: 'Resuelve enigmas en inglés para escapar de la sala. ¿Puedes hacerlo en 15 minutos?',
+    description: 'Resuelve enigmas en inglés para escapar de la sala. ¿Puedes hacerlo a tiempo?',
     practices: 'Comprensión, vocabulario, gramática',
     durationMinutes: 15,
     available: true,

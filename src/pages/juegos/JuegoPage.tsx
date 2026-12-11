@@ -5,35 +5,15 @@ import { allGames } from '../../services/games/mockData'
 import type { GameId, Word } from '../../types'
 import { BossBattle, CollocationMatch, ErrorDetective, EscapeRoom, StoryOrder } from './AiGames'
 import { Hangman, ListeningBingo, SentenceBuilder, StressHunter, useWordPool } from './WordGames'
+import { DIFFICULTY, PHRASAL_VERBS, WORDLE_WORDS } from './difficulty'
 import { GameData, ResultScreen, shuffle } from './shared'
+import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Wordle data ─────────────────────────────────────────────────────────────
 
-const WORDLE_WORDS = [
-  'HOUSE', 'WATER', 'BREAD', 'GREEN', 'HAPPY', 'MUSIC', 'NIGHT', 'PHONE', 'TABLE', 'CHAIR',
-  'TRAIN', 'BEACH', 'FRUIT', 'APPLE', 'HEART', 'LIGHT', 'MONEY', 'MONTH', 'PAPER', 'PARTY',
-  'PLANT', 'RIVER', 'SMILE', 'SPORT', 'STORY', 'SUGAR', 'SWEET', 'TODAY', 'WOMAN', 'WORLD',
-  'WRITE', 'YOUNG', 'CLEAN', 'DRINK', 'EARLY', 'LEARN', 'LUNCH', 'SLEEP', 'SPEAK', 'THINK',
-]
 const WORDLE_MAX_ATTEMPTS = 6
 type LetterState = 'correct' | 'present' | 'absent' | 'empty'
 
-// ─── Phrasal Verb Builder data ────────────────────────────────────────────────
-
-const PHRASAL_VERBS = [
-  { verb: 'GET', correct: 'UP', meaning: 'levantarse', options: ['UP', 'DOWN', 'OVER', 'IN'] },
-  { verb: 'GIVE', correct: 'UP', meaning: 'rendirse', options: ['IN', 'UP', 'OFF', 'AWAY'] },
-  { verb: 'TURN', correct: 'ON', meaning: 'encender', options: ['ON', 'OFF', 'UP', 'INTO'] },
-  { verb: 'TURN', correct: 'OFF', meaning: 'apagar', options: ['ON', 'OFF', 'UP', 'INTO'] },
-  { verb: 'LOOK', correct: 'FOR', meaning: 'buscar', options: ['AT', 'FOR', 'AFTER', 'UP'] },
-  { verb: 'LOOK', correct: 'AFTER', meaning: 'cuidar de alguien', options: ['AT', 'FOR', 'AFTER', 'UP'] },
-  { verb: 'FIND', correct: 'OUT', meaning: 'averiguar', options: ['OUT', 'UP', 'OFF', 'DOWN'] },
-  { verb: 'PUT', correct: 'ON', meaning: 'ponerse ropa', options: ['ON', 'OFF', 'OUT', 'AWAY'] },
-  { verb: 'TAKE', correct: 'OFF', meaning: 'quitarse ropa o despegar', options: ['ON', 'OFF', 'OUT', 'AFTER'] },
-  { verb: 'SIT', correct: 'DOWN', meaning: 'sentarse', options: ['UP', 'DOWN', 'OFF', 'OVER'] },
-  { verb: 'RUN', correct: 'OUT OF', meaning: 'quedarse sin algo', options: ['OUT OF', 'INTO', 'OVER', 'AWAY'] },
-  { verb: 'PICK', correct: 'UP', meaning: 'recoger', options: ['UP', 'ON', 'IN', 'OVER'] },
-]
 const PHRASAL_ROUNDS = 6
 
 // ─── Word Rush ────────────────────────────────────────────────────────────────
@@ -50,7 +30,7 @@ function WordRush() {
 }
 
 function WordRushGame({ words }: { words: Word[] }) {
-  const DURATION = 60
+  const DURATION = DIFFICULTY[useEnrollment().currentLevel].rushSeconds
   const [phase, setPhase] = useState<'idle' | 'playing' | 'result'>('idle')
   const [timeLeft, setTimeLeft] = useState(DURATION)
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -134,7 +114,7 @@ function WordRushGame({ words }: { words: Word[] }) {
             <li>• Se muestra una palabra en inglés</li>
             <li>• Escribe la traducción al español lo más rápido posible</li>
             <li>• Correcto: +10 puntos · Incorrecto: -5 puntos</li>
-            <li>• Tienes 60 segundos</li>
+            <li>• Tienes {DURATION} segundos</li>
           </ul>
         </div>
         <button
@@ -251,7 +231,10 @@ const TILE_COLORS: Record<LetterState, string> = {
 }
 
 function WordleGame() {
-  const [target, setTarget] = useState(() => shuffle(WORDLE_WORDS)[0])
+  const { currentLevel } = useEnrollment()
+  const words = WORDLE_WORDS[currentLevel]
+  const hintAfter = DIFFICULTY[currentLevel].wordleHintAfter
+  const [[target, translation], setTarget] = useState(() => shuffle(words)[0])
   const [guesses, setGuesses] = useState<string[]>([])
   const [evaluations, setEvaluations] = useState<LetterState[][]>([])
   const [current, setCurrent] = useState('')
@@ -319,7 +302,7 @@ function WordleGame() {
             {phase === 'won' ? '¡Lo lograste!' : '¡Casi lo tienes!'}
           </p>
           <p className="text-night/50 text-sm">
-            La palabra era: <strong className="text-glacier">{target}</strong>
+            La palabra era: <strong className="text-glacier">{target}</strong> ({translation})
           </p>
         </div>
         <ResultScreen
@@ -328,7 +311,7 @@ function WordleGame() {
           score={score}
           wordsFailed={phase === 'lost' ? [target.toLowerCase()] : []}
           onPlayAgain={() => {
-            setTarget(shuffle(WORDLE_WORDS.filter(w => w !== target))[0])
+            setTarget(shuffle(words.filter(([w]) => w !== target))[0])
             setGuesses([]); setEvaluations([]); setCurrent('')
             setPhase('playing'); setLetterStates({})
           }}
@@ -339,6 +322,12 @@ function WordleGame() {
 
   return (
     <div className="flex flex-col items-center gap-5 px-4 py-6">
+      <p className="text-sm text-night/60">
+        {guesses.length >= hintAfter
+          ? <>Pista: <strong className="text-night">{translation}</strong></>
+          : `Pista disponible tras ${hintAfter} intentos`}
+      </p>
+
       {/* Legend */}
       <div className="flex items-center gap-4 text-xs text-night/60">
         <span className="flex items-center gap-1.5">
@@ -413,7 +402,11 @@ function WordleGame() {
 // ─── Phrasal Verb Builder ─────────────────────────────────────────────────────
 
 function PhrasalVerbBuilder() {
-  const [rounds, setRounds] = useState(() => shuffle(PHRASAL_VERBS).slice(0, PHRASAL_ROUNDS))
+  const { currentLevel } = useEnrollment()
+  const newRounds = () => shuffle(PHRASAL_VERBS[currentLevel]).slice(0, PHRASAL_ROUNDS).map(p => ({
+    ...p, options: shuffle([p.correct, ...shuffle(p.wrong).slice(0, DIFFICULTY[currentLevel].phrasalOptions - 1)]),
+  }))
+  const [rounds, setRounds] = useState(newRounds)
   const [failed, setFailed] = useState<string[]>([])
   const [index, setIndex] = useState(0)
   const [score, setScore] = useState(0)
@@ -444,7 +437,7 @@ function PhrasalVerbBuilder() {
         score={score}
         wordsFailed={failed}
         onPlayAgain={() => {
-          setRounds(shuffle(PHRASAL_VERBS).slice(0, PHRASAL_ROUNDS)); setFailed([])
+          setRounds(newRounds()); setFailed([])
           setIndex(0); setScore(0); setSelected(null); setPhase('playing')
         }}
       />

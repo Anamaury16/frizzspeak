@@ -9,8 +9,10 @@ export type GeneratedWriting = TaskOutput<'writing'>
 
 export const WORDS_PER_BLOCK = 8
 
-export function generateBlockInput(topic: string, grammarFocus: string, level: Level): Promise<GeneratedInput> {
-  return runTask('input', { topic, grammarFocus, level })
+export async function generateBlockInput(topic: string, grammarFocus: string, level: Level): Promise<GeneratedInput> {
+  const result = await runTask('input', { topic, grammarFocus, level })
+  // A veces el salto de línea llega escrito como "\n" y el diálogo no se separaría.
+  return { ...result, text: result.text.replace(/\n/g, '\n') }
 }
 
 export async function generateBlockVocabulary(topic: string, level: Level, count = WORDS_PER_BLOCK): Promise<GeneratedVocabWord[]> {
