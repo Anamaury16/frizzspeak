@@ -13,6 +13,7 @@ import type { Note, NoteSection, NoteTemplate } from '../../types'
 import { getNote, updateNote, deleteNote } from '../../services/notes'
 import EmptyState from '../../components/ui/EmptyState'
 import SkeletonCard from '../../components/ui/SkeletonCard'
+import { escapeHtml, printDocument } from '../../lib/print'
 import { useToast } from '../../contexts/ToastContext'
 import { NotebookPen } from 'lucide-react'
 import PageHeader from '../../components/layout/PageHeader'
@@ -176,7 +177,17 @@ function DeleteModal({
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-type SaveStatus = 'idle' | 'saving' | 'saved'
+function printNote(title: string, sections: NoteSection[]) {
+  const body = sections
+    .filter(s => s.content.trim())
+    .map(s => `<section><h2>${escapeHtml(s.title)}</h2><p>${escapeHtml(s.content)}</p></section>`).join('')
+  printDocument(title, `
+    @page{margin:18mm} h1{font-size:20pt;margin-bottom:6mm} section{margin-bottom:6mm}
+    h2{font-size:12pt;color:#1E88FF;margin-bottom:1.5mm;break-after:avoid} p{font-size:11pt;line-height:1.6;white-space:pre-wrap}`,
+    `<h1>${escapeHtml(title)}</h1>${body || '<p>Esta nota está vacía.</p>'}`)
+}
+
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'failed'
 
 export default function NotaDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -214,17 +225,18 @@ export default function NotaDetailPage() {
 
   // Auto-save debounced
   const triggerSave = useCallback(
-    (updatedSections: NoteSection[]) => {
+    (updatedTitle: string, updatedSections: NoteSection[]) => {
       if (!id) return
       if (debounceRef.current) clearTimeout(debounceRef.current)
       setSaveStatus('saving')
       debounceRef.current = setTimeout(async () => {
         try {
-          const saved = await updateNote(id, updatedSections)
+          const saved = await updateNote(id, updatedTitle.trim() || 'Sin título', updatedSections)
           setSavedAt(saved.updatedAt)
           setSaveStatus('saved')
-        } catch {
-          setSaveStatus('idle')
+        } catch (err) {
+          console.error(err)
+          setSaveStatus('failed')
         }
       }, 1500)
     },
@@ -232,11 +244,9 @@ export default function NotaDetailPage() {
   )
 
   const handleSectionChange = (sectionId: string, content: string) => {
-    setSections(prev => {
-      const updated = prev.map(s => s.id === sectionId ? { ...s, content } : s)
-      triggerSave(updated)
-      return updated
-    })
+    const updated = sections.map(s => s.id === sectionId ? { ...s, content } : s)
+    setSections(updated)
+    triggerSave(title, updated)
   }
 
   const handleDeleteConfirm = async () => {
@@ -309,7 +319,10 @@ export default function NotaDetailPage() {
             <input
               autoFocus
               value={title}
-              onChange={e => setTitle(e.target.value)}
+              onChange={e => {
+                setTitle(e.target.value)
+                triggerSave(e.target.value, sections)
+              }}
               onBlur={() => setEditingTitle(false)}
               onKeyDown={e => { if (e.key === 'Enter') setEditingTitle(false) }}
               className="w-full font-heading font-bold text-2xl text-night bg-snow border border-glacier/30 rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-glacier/50"
@@ -341,6 +354,7 @@ export default function NotaDetailPage() {
           {/* Save status */}
           <p className="text-xs text-night/30">
             {saveStatus === 'saving' && 'Guardando...'}
+            {saveStatus === 'failed' && 'No se pudo guardar. Revisa tu conexión y vuelve a editar.'}
             {saveStatus === 'saved' && savedAt && `Guardado ${timeAgo(savedAt)}`}
             {saveStatus === 'idle' && savedAt && `Guardado ${timeAgo(savedAt)}`}
           </p>
@@ -363,11 +377,11 @@ export default function NotaDetailPage() {
         {/* ── Actions ── */}
         <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button
-            onClick={() => showToast('Próximamente: exportar a PDF estará disponible pronto', 'info')}
+            onClick={() => printNote(title, sections)}
             className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-ice text-night/70 text-sm font-medium hover:border-glacier/40 hover:text-night transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50"
           >
             <Download className="w-4 h-4" />
-            Exportar PDF
+            Guardar PDF
           </button>
           <button
             onClick={() => setShowDeleteModal(true)}

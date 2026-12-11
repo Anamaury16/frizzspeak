@@ -30,19 +30,6 @@ export async function getGameRecords(enrollmentId: string): Promise<GameRecord[]
   return (data ?? []).map(mapRecord)
 }
 
-export async function getBestScore(enrollmentId: string, gameId: GameId): Promise<number | null> {
-  const { data } = await supabase
-    .from('game_records')
-    .select('score')
-    .eq('enrollment_id', enrollmentId)
-    .eq('game_id', gameId)
-    .order('score', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  return data?.score ?? null
-}
-
 export async function saveGameRecord(
   enrollmentId: string,
   gameId: GameId,
@@ -60,7 +47,8 @@ export async function saveGameRecord(
   if (error) throw new Error(error.message)
 
   // Actualiza XP total en enrollment_stats
-  await supabase.rpc('increment_xp', { p_enrollment_id: enrollmentId, p_xp: xpEarned })
+  const { error: xpError } = await supabase.rpc('increment_xp', { p_enrollment_id: enrollmentId, p_xp: xpEarned })
+  if (xpError) throw new Error(xpError.message)
 
   return mapRecord(data)
 }

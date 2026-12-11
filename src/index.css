@@ -30,6 +30,55 @@
   --font-body: 'Inter', sans-serif;
 }
 
+/* ── Tema oscuro ──
+   Se cambian los valores de la paleta, no las clases. `white` queda fuera porque
+   también es el color del texto sobre degradados: se ajustan solo los fondos. */
+:root {
+  --app-bg: #F4F6FF;
+  --surface: #FFFFFF;
+  --track: #D8DCF0;
+  --muted-tile: #F3F4F6;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --app-bg: #0A1124;
+  --surface: #141E3A;
+  --track: #26345C;
+  --muted-tile: #22305A;
+
+  --color-night: #E8EEFF;
+  --color-snow: #0D1630;
+  --color-ice: #1E2B50;
+  --color-glacier: #4DA3FF;
+
+  --color-red-50: #3A1A26;     --color-red-100: #4A1F2C;     --color-red-200: #6B2C3C;
+  --color-red-600: #FCA5A5;    --color-red-700: #FCA5A5;
+  --color-rose-50: #3A1A26;    --color-rose-200: #6B2C3C;    --color-rose-600: #FDA4AF;
+  --color-green-50: #12312A;   --color-green-100: #174035;   --color-green-200: #24604D;
+  --color-green-600: #86EFAC;  --color-green-700: #86EFAC;   --color-green-800: #BBF7D0;
+  --color-emerald-50: #12312A; --color-emerald-100: #174035; --color-emerald-700: #6EE7B7;
+  --color-amber-50: #352A14;   --color-amber-100: #453617;   --color-amber-200: #6B5220;
+  --color-amber-600: #FCD34D;  --color-amber-700: #FCD34D;
+  --color-cyan-100: #12384A;   --color-cyan-700: #67E8F9;
+  --color-sky-50: #132F4C;     --color-sky-100: #143652;     --color-sky-600: #7DD3FC;
+  --color-blue-100: #1A3566;   --color-blue-700: #93C5FD;
+  --color-violet-100: #2E2560; --color-violet-700: #C4B5FD;
+  --color-purple-100: #2E2560; --color-purple-600: #C4B5FD;
+  --color-pink-100: #4A1F3D;   --color-pink-700: #F9A8D4;
+  --color-gray-100: #26314F;   --color-gray-600: #CBD5E1;
+}
+
+:root[data-theme='dark'] .bg-white { background-color: var(--surface); }
+:root[data-theme='dark'] .bg-white\/60 { background-color: rgb(20 30 58 / 0.6); }
+:root[data-theme='dark'] .bg-white\/70 { background-color: rgb(20 30 58 / 0.7); }
+:root[data-theme='dark'] .bg-white\/90,
+:root[data-theme='dark'] .bg-white\/95 { background-color: rgb(20 30 58 / 0.95); }
+/* Fondos oscuros con texto blanco: deben seguir siendo oscuros. */
+:root[data-theme='dark'] .bg-night { background-color: #2A3A66; }
+:root[data-theme='dark'] .bg-night\/70 { background-color: #3A4A78; }
+:root[data-theme='dark'] .bg-night\/40 { background-color: rgb(0 0 0 / 0.6); }
+
 * {
   box-sizing: border-box;
 }
@@ -37,8 +86,8 @@
 html {
   font-family: var(--font-body);
   font-size: 16px;
-  color: theme(--color-night);
-  background-color: theme(--color-snow);
+  color: var(--color-night);
+  background-color: var(--color-snow);
 }
 
 body {

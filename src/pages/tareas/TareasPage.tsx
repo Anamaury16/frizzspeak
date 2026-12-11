@@ -123,9 +123,9 @@ function PendingTaskCard({
       )}
 
       {/* Review note */}
-      <div className="flex items-center gap-2 bg-[#FFF7ED] rounded-xl px-3.5 py-2.5">
+      <div className="flex items-center gap-2 bg-amber-50 rounded-xl px-3.5 py-2.5">
         <Clock className="w-4 h-4 text-[#F59E0B] shrink-0" />
-        <p className="text-[#92400E] text-xs">Se revisa al inicio de tu próxima clase</p>
+        <p className="text-amber-700 text-xs">Te la recordaremos al empezar tu próxima clase</p>
       </div>
 
       {/* External link */}
@@ -180,12 +180,12 @@ function CompletedTaskCard({ task }: { task: Task }) {
     <div className="bg-white rounded-2xl p-5 space-y-3 opacity-80">
       {/* Header */}
       <div className="flex items-start gap-3">
-        <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-[#F0FDF4] text-[#22C55E] shrink-0">
+        <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-green-50 text-[#22C55E] shrink-0">
           <CheckCircle2 className="w-5 h-5" />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap mb-1">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[#F0FDF4] text-[#22C55E]">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-[#22C55E]">
               <Icon className="w-3 h-3" />
               {typeConfig[task.type].label}
             </span>
@@ -210,9 +210,9 @@ function CompletedTaskCard({ task }: { task: Task }) {
 
       {/* Verification result */}
       {task.verificationResult && (
-        <div className="bg-[#F0FDF4] rounded-xl px-4 py-3">
+        <div className="bg-green-50 rounded-xl px-4 py-3">
           <p className="text-xs font-semibold text-[#22C55E] uppercase tracking-wide mb-1.5">Resultado</p>
-          <p className="text-[#166534] text-sm leading-relaxed">{task.verificationResult}</p>
+          <p className="text-green-700 text-sm leading-relaxed">{task.verificationResult}</p>
         </div>
       )}
     </div>
@@ -231,7 +231,6 @@ export default function TareasPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    setLoading(true)
     Promise.all([
       getTasks(enrollmentId, 'pending'),
       getTasks(enrollmentId, 'completed'),
@@ -240,11 +239,21 @@ export default function TareasPage() {
         setPending(p)
         setCompleted(c)
       })
+      .catch(err => {
+        console.error(err)
+        showToast('No pudimos cargar tus tareas', 'error')
+      })
       .finally(() => setLoading(false))
-  }, [])
+  }, [enrollmentId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleMarkDone = async (taskId: string, notes: string) => {
-    await markTaskDone(taskId, notes)
+    try {
+      await markTaskDone(taskId, notes)
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos guardar la tarea. Inténtalo de nuevo.', 'error')
+      return
+    }
     // Move task from pending to completed in local state
     setPending(prev => {
       const task = prev.find(t => t.id === taskId)
@@ -260,7 +269,7 @@ export default function TareasPage() {
       }
       return prev.filter(t => t.id !== taskId)
     })
-    showToast('¡Tarea completada! Se revisará en tu próxima clase.', 'success')
+    showToast('¡Tarea completada!', 'success')
   }
 
   return (
@@ -313,7 +322,7 @@ export default function TareasPage() {
           <EmptyState
             icon={Headphones}
             title="No tienes tareas pendientes"
-            description="¡Completa una clase para recibir tu primera tarea!"
+            description="Cada clase que completes te deja una tarea corta para practicar."
           />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

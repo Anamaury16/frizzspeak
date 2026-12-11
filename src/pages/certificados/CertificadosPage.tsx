@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Award, Lock, ChevronDown, ChevronUp, Download, Trophy } from 'lucide-react'
 import EmptyState from '../../components/ui/EmptyState'
 import SkeletonCard from '../../components/ui/SkeletonCard'
-import { useToast } from '../../contexts/ToastContext'
+import { escapeHtml, printDocument } from '../../lib/print'
 import { getCertificates, getAvailableLevels } from '../../services/certificates'
 import type { Certificate, CEFRLevel } from '../../types'
 import PageHeader from '../../components/layout/PageHeader'
@@ -101,9 +101,32 @@ function CertificatePreview({ cert }: { cert: Certificate }) {
   )
 }
 
+function printCertificate(cert: Certificate) {
+  const color = LEVEL_COLORS[cert.level] ?? '#1E88FF'
+  const date = new Date(cert.issuedAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })
+  const achievement = cert.level === 'final'
+    ? 'Ha completado el programa de inglés, del nivel <b>A1</b> al <b>C1</b>'
+    : `Ha completado el nivel <b>${cert.level}</b> de inglés`
+  const scores = Object.entries(cert.sectionScores)
+    .map(([key, score]) => `<li>${SECTION_LABELS[key] ?? escapeHtml(key)}<b>${score}%</b></li>`).join('')
+
+  printDocument(`Certificado ${cert.level} - ${cert.userFullName}`, `
+    @page{size:A4 landscape;margin:0}
+    main{width:297mm;height:209mm;padding:14mm}
+    .frame{height:100%;border:1.2mm solid ${color};border-radius:6mm;padding:14mm 20mm;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center}
+    .brand{font-size:20pt;font-weight:800;color:${color}} .kind{letter-spacing:.25em;text-transform:uppercase;font-size:11pt;margin-top:2mm}
+    h1{font-size:34pt;margin:4mm 0} p{font-size:14pt} ul{list-style:none;padding:0;display:flex;gap:7mm;font-size:10pt} li b{display:block;font-size:14pt;color:${color}}
+    small{font-size:8.5pt;color:#5b6788;line-height:1.6}`, `
+    <main><div class="frame">
+      <div><div class="brand">FrizzSpeak</div><div class="kind">Certificado de finalización</div></div>
+      <div><p>Otorgado a</p><h1>${escapeHtml(cert.userFullName)}</h1><p>${achievement}</p><p>con un puntaje de <b>${cert.examScore}%</b></p></div>
+      <ul>${scores}</ul>
+      <small>${date} · Código ${escapeHtml(cert.uniqueCode)}<br>Certificado de finalización según el programa de la plataforma. No constituye una acreditación oficial.</small>
+    </div></main>`)
+}
+
 function EarnedCertCard({ cert }: { cert: Certificate }) {
   const [expanded, setExpanded] = useState(false)
-  const { showToast } = useToast()
   const levelColor = LEVEL_COLORS[cert.level] ?? '#1E88FF'
 
   const issuedDate = new Date(cert.issuedAt).toLocaleDateString('es-CO', {
@@ -157,11 +180,11 @@ function EarnedCertCard({ cert }: { cert: Certificate }) {
 
         <div className="mt-4 flex items-center gap-3">
           <button
-            onClick={() => showToast('Próximamente: descarga de certificados en PDF', 'info')}
+            onClick={() => printCertificate(cert)}
             className="flex items-center gap-2 px-4 py-2 rounded-xl border border-white/40 text-white text-sm font-semibold hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-white/30"
           >
             <Download className="w-4 h-4" />
-            Descargar PDF
+            Guardar PDF
           </button>
           <button
             onClick={() => setExpanded((v) => !v)}

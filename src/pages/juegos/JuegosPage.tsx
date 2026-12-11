@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Gamepad2, Trophy, Clock, Lock, Zap } from 'lucide-react'
-import { getGames, getGameRecords, getBestScore } from '../../services/games'
+import { Gamepad2, Trophy, Clock, Zap } from 'lucide-react'
+import { getGames, getGameRecords } from '../../services/games'
 import PageHeader from '../../components/layout/PageHeader'
 import type { Game, GameRecord, GameId } from '../../types'
 import SkeletonCard from '../../components/ui/SkeletonCard'
@@ -27,41 +27,34 @@ export default function JuegosPage() {
   const { id: enrollmentId } = useEnrollment()
   const [games, setGames] = useState<Game[]>([])
   const [records, setRecords] = useState<GameRecord[]>([])
-  const [bestScores, setBestScores] = useState<Partial<Record<GameId, number | null>>>({})
+  const [bestScores, setBestScores] = useState<Partial<Record<GameId, number>>>({})
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     async function load() {
-      const [gamesData, recordsData] = await Promise.all([
-        getGames(),
-        getGameRecords(enrollmentId),
-      ])
-      if (cancelled) return
-
-      setGames(gamesData)
-      setRecords(recordsData)
-
-      // Load best scores for available games
-      const availableGames = gamesData.filter(g => g.available)
-      const scores: Partial<Record<GameId, number | null>> = {}
-      await Promise.all(
-        availableGames.map(async g => {
-          scores[g.id] = await getBestScore(enrollmentId, g.id)
-        }),
-      )
-      if (!cancelled) {
-        setBestScores(scores)
-        setLoading(false)
+      try {
+        const [gamesData, recordsData] = await Promise.all([getGames(), getGameRecords(enrollmentId)])
+        if (cancelled) return
+        const best: Partial<Record<GameId, number>> = {}
+        for (const r of recordsData) best[r.gameId] = Math.max(best[r.gameId] ?? 0, r.score)
+        setGames(gamesData)
+        setRecords(recordsData)
+        setBestScores(best)
+      } catch (err) {
+        console.error(err)
+        if (!cancelled) setFailed(true)
+      } finally {
+        if (!cancelled) setLoading(false)
       }
     }
     load()
     return () => { cancelled = true }
-  }, [])
+  }, [enrollmentId])
 
   const totalXP = records.reduce((sum, r) => sum + r.xpEarned, 0)
   const availableGames = games.filter(g => g.available)
-  const comingSoonGames = games.filter(g => g.comingSoon)
 
   if (loading) {
     return (
@@ -80,6 +73,12 @@ export default function JuegosPage() {
     <>
     <PageHeader title="Juegos" subtitle="Practica con juegos. Gana XP." />
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 pb-24">
+
+      {failed && (
+        <p className="text-sm text-error bg-error/10 rounded-2xl p-4 mb-6">
+          No pudimos cargar los juegos. Revisa tu conexión y recarga la página.
+        </p>
+      )}
 
       {/* Stats row */}
       <div className="grid grid-cols-2 gap-3 mb-8">
@@ -141,35 +140,6 @@ export default function JuegosPage() {
               </button>
             )
           })}
-        </div>
-      </section>
-
-      {/* Coming soon games */}
-      <section>
-        <h2 className="font-heading font-semibold text-xs text-night/60 uppercase tracking-wide mb-3">
-          Próximamente
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {comingSoonGames.map(game => (
-            <div
-              key={game.id}
-              className="bg-white rounded-2xl border border-ice p-5 opacity-60"
-            >
-              <div className="flex items-start justify-between mb-2">
-                <span className="text-2xl">{GAME_ICONS[game.id] ?? '🎮'}</span>
-                <span className="text-[10px] font-semibold bg-ice text-glacier rounded-full px-2 py-0.5 flex items-center gap-1">
-                  <Lock className="w-2.5 h-2.5" />
-                  Próximamente
-                </span>
-              </div>
-              <h3 className="font-heading font-semibold text-night text-sm mb-1">{game.name}</h3>
-              <p className="text-night/40 text-xs leading-relaxed mb-3">{game.description}</p>
-              <div className="flex items-center gap-1 text-night/40 text-xs">
-                <Clock className="w-3 h-3" />
-                ~{game.durationMinutes} min
-              </div>
-            </div>
-          ))}
         </div>
       </section>
 

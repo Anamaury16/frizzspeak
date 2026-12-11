@@ -32,7 +32,7 @@ export default function DayCard({ n, label, status, onClick }: DayCardProps) {
         style={
           isActive
             ? { background: 'linear-gradient(135deg,#1E88FF,#8B5CF6)', color: 'white' }
-            : { background: '#F3F4F6', color: '#9CA3AF' }
+            : { background: 'var(--muted-tile)', color: '#9CA3AF' }
         }
       >
         {isLocked ? <Lock className="w-4 h-4" /> : isDone ? <Check className="w-4 h-4 text-success" /> : n}

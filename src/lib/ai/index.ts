@@ -22,3 +22,4 @@ export async function runChat(input: ChatInput): Promise<string> {
 export type { ChatInput, TaskInput, TaskOutput }
 export type Level = TaskInput<'input'>['level']
 export type LanguageName = TaskInput<'exercises'>['language']
+export type SpanishHelp = NonNullable<TaskInput<'grammar'>['help']>

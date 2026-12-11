@@ -40,7 +40,7 @@ export default function AppLayout() {
   const pending = usePendingCounts()
 
   return (
-    <div className="min-h-screen flex" style={{ background: '#F4F6FF' }}>
+    <div className="min-h-screen flex" style={{ background: 'var(--app-bg)' }}>
 
       {/* Desktop sidebar — fixed, hidden on mobile */}
       <Sidebar pending={pending} />

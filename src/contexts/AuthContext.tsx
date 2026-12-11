@@ -1,18 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Enrollment, User, UserSettings } from '../types'
 import { supabase } from '../lib/supabase'
+import { applyTheme } from '../lib/theme'
 import { mapUser, signIn, signOut } from '../services/auth'
-import { DEFAULT_SETTINGS, ensureEnrollment, getSettings, updateSettings } from '../services/user'
+import { DEFAULT_SETTINGS, ensureEnrollment, getAvatar, getSettings, updateAvatar, updateSettings } from '../services/user'
 
 interface AuthContextValue {
   user: User | null
   /** true hasta saber si hay sesión y, si la hay, hasta cargar la inscripción. */
   loading: boolean
+  avatarUrl: string | null
   enrollment: Enrollment | null
   enrollmentId: string | null
   settings: Omit<UserSettings, 'userId'>
   refreshEnrollment: () => Promise<void>
   saveSettings: (patch: Partial<UserSettings>) => Promise<void>
+  saveAvatar: (avatarUrl: string | null) => Promise<void>
   login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
 }
@@ -23,6 +26,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [sessionChecked, setSessionChecked] = useState(false)
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
   const [settings, setSettings] = useState<Omit<UserSettings, 'userId'>>(DEFAULT_SETTINGS)
 
@@ -43,9 +47,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const load = useCallback(async (id: string) => {
     try {
-      const [enr, prefs] = await Promise.all([ensureEnrollment(id), getSettings(id)])
+      const [enr, prefs, avatar] = await Promise.all([ensureEnrollment(id), getSettings(id), getAvatar(id)])
       setEnrollment(enr)
       setSettings(prefs)
+      setAvatarUrl(avatar)
+      applyTheme(prefs.appearanceMode)
     } catch (err) {
       console.error('No se pudo cargar la inscripción:', err)
       setEnrollment(null)
@@ -64,7 +70,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function saveSettings(patch: Partial<UserSettings>) {
     if (!userId) return
-    setSettings(await updateSettings(userId, patch))
+    const saved = await updateSettings(userId, patch)
+    setSettings(saved)
+    applyTheme(saved.appearanceMode)
+  }
+
+  async function saveAvatar(url: string | null) {
+    if (!userId) return
+    await updateAvatar(userId, url)
+    setAvatarUrl(url)
   }
 
   async function login(email: string, password: string) {
@@ -78,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setEnrollment(null)
     setLoadedFor(null)
     setSettings(DEFAULT_SETTINGS)
+    setAvatarUrl(null)
   }
 
   const loading = !sessionChecked || (userId !== null && loadedFor !== userId)
@@ -85,8 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        user, loading, enrollment, enrollmentId: enrollment?.id ?? null, settings,
-        refreshEnrollment, saveSettings, login, logout,
+        user, loading, avatarUrl, enrollment, enrollmentId: enrollment?.id ?? null, settings,
+        refreshEnrollment, saveSettings, saveAvatar, login, logout,
       }}
     >
       {children}

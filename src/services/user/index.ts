@@ -115,3 +115,14 @@ export async function updateStudyMode(enrollmentId: string, studyMode: StudyMode
     .eq('id', enrollmentId)
   if (error) throw new Error(error.message)
 }
+
+export async function getAvatar(userId: string): Promise<string | null> {
+  const { data, error } = await supabase.from('profiles').select('avatar_url').eq('id', userId).maybeSingle()
+  if (error) throw new Error(error.message)
+  return data?.avatar_url ?? null
+}
+
+export async function updateAvatar(userId: string, avatarUrl: string | null): Promise<void> {
+  const { error } = await supabase.from('profiles').update({ avatar_url: avatarUrl }).eq('id', userId)
+  if (error) throw new Error(error.message)
+}

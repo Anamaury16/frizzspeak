@@ -25,7 +25,7 @@ export default function ModuleSection({ module, progress }: { module: Module; pr
       </div>
 
       {/* Barra de progreso */}
-      <div className="h-2 rounded-full mb-4 overflow-hidden" style={{ background: '#D8DCF0' }}>
+      <div className="h-2 rounded-full mb-4 overflow-hidden" style={{ background: 'var(--track)' }}>
         <div
           className="h-full rounded-full transition-all"
           style={{ width: `${pct}%`, background: 'linear-gradient(90deg, #22D3EE, #1E88FF)' }}

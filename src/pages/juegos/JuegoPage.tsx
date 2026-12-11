@@ -1,131 +1,55 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, type ComponentType } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { ArrowLeft, Trophy, Zap, RotateCcw, Home, CheckCircle2, XCircle, Timer } from 'lucide-react'
-import { saveGameRecord } from '../../services/games'
-import type { GameId } from '../../types'
-import { useToast } from '../../contexts/ToastContext'
-import { useEnrollment } from '../../contexts/AuthContext'
-
-// ─── Word Rush data ──────────────────────────────────────────────────────────
-
-const WORD_RUSH_WORDS = [
-  { en: 'hello', es: 'hola' },
-  { en: 'goodbye', es: 'adiós' },
-  { en: 'please', es: 'por favor' },
-  { en: 'thank you', es: 'gracias' },
-  { en: 'excuse me', es: 'con permiso' },
-  { en: 'family', es: 'familia' },
-  { en: 'name', es: 'nombre' },
-  { en: 'house', es: 'casa' },
-  { en: 'book', es: 'libro' },
-  { en: 'teacher', es: 'maestro' },
-]
+import { ArrowLeft, Trophy, CheckCircle2, XCircle, Timer } from 'lucide-react'
+import { allGames } from '../../services/games/mockData'
+import type { GameId, Word } from '../../types'
+import { BossBattle, CollocationMatch, ErrorDetective, EscapeRoom, StoryOrder } from './AiGames'
+import { Hangman, ListeningBingo, SentenceBuilder, StressHunter, useWordPool } from './WordGames'
+import { GameData, ResultScreen, shuffle } from './shared'
 
 // ─── Wordle data ─────────────────────────────────────────────────────────────
 
-const WORDLE_TARGET = 'HOUSE'
+const WORDLE_WORDS = [
+  'HOUSE', 'WATER', 'BREAD', 'GREEN', 'HAPPY', 'MUSIC', 'NIGHT', 'PHONE', 'TABLE', 'CHAIR',
+  'TRAIN', 'BEACH', 'FRUIT', 'APPLE', 'HEART', 'LIGHT', 'MONEY', 'MONTH', 'PAPER', 'PARTY',
+  'PLANT', 'RIVER', 'SMILE', 'SPORT', 'STORY', 'SUGAR', 'SWEET', 'TODAY', 'WOMAN', 'WORLD',
+  'WRITE', 'YOUNG', 'CLEAN', 'DRINK', 'EARLY', 'LEARN', 'LUNCH', 'SLEEP', 'SPEAK', 'THINK',
+]
 const WORDLE_MAX_ATTEMPTS = 6
 type LetterState = 'correct' | 'present' | 'absent' | 'empty'
 
 // ─── Phrasal Verb Builder data ────────────────────────────────────────────────
 
 const PHRASAL_VERBS = [
-  { verb: 'GET', correct: 'UP', options: ['UP', 'DOWN', 'OVER', 'IN'] },
-  { verb: 'WAKE', correct: 'UP', options: ['UP', 'OUT', 'DOWN', 'THROUGH'] },
-  { verb: 'GIVE', correct: 'UP', options: ['IN', 'UP', 'OFF', 'AWAY'] },
+  { verb: 'GET', correct: 'UP', meaning: 'levantarse', options: ['UP', 'DOWN', 'OVER', 'IN'] },
+  { verb: 'GIVE', correct: 'UP', meaning: 'rendirse', options: ['IN', 'UP', 'OFF', 'AWAY'] },
+  { verb: 'TURN', correct: 'ON', meaning: 'encender', options: ['ON', 'OFF', 'UP', 'INTO'] },
+  { verb: 'TURN', correct: 'OFF', meaning: 'apagar', options: ['ON', 'OFF', 'UP', 'INTO'] },
+  { verb: 'LOOK', correct: 'FOR', meaning: 'buscar', options: ['AT', 'FOR', 'AFTER', 'UP'] },
+  { verb: 'LOOK', correct: 'AFTER', meaning: 'cuidar de alguien', options: ['AT', 'FOR', 'AFTER', 'UP'] },
+  { verb: 'FIND', correct: 'OUT', meaning: 'averiguar', options: ['OUT', 'UP', 'OFF', 'DOWN'] },
+  { verb: 'PUT', correct: 'ON', meaning: 'ponerse ropa', options: ['ON', 'OFF', 'OUT', 'AWAY'] },
+  { verb: 'TAKE', correct: 'OFF', meaning: 'quitarse ropa o despegar', options: ['ON', 'OFF', 'OUT', 'AFTER'] },
+  { verb: 'SIT', correct: 'DOWN', meaning: 'sentarse', options: ['UP', 'DOWN', 'OFF', 'OVER'] },
+  { verb: 'RUN', correct: 'OUT OF', meaning: 'quedarse sin algo', options: ['OUT OF', 'INTO', 'OVER', 'AWAY'] },
+  { verb: 'PICK', correct: 'UP', meaning: 'recoger', options: ['UP', 'ON', 'IN', 'OVER'] },
 ]
-
-// ─── Shared Result Screen ────────────────────────────────────────────────────
-
-interface ResultScreenProps {
-  gameName: string
-  gameId: GameId
-  score: number
-  wordsFailed: string[]
-  onPlayAgain: () => void
-}
-
-function ResultScreen({ gameName, gameId, score, wordsFailed, onPlayAgain }: ResultScreenProps) {
-  const navigate = useNavigate()
-  const { showToast } = useToast()
-  const { id: enrollmentId } = useEnrollment()
-  const [saved, setSaved] = useState(false)
-
-  useEffect(() => {
-    if (saved) return
-    setSaved(true)
-    saveGameRecord(enrollmentId, gameId, score, wordsFailed)
-      .then(() => showToast(`¡${score} puntos guardados!`))
-      .catch(() => {})
-  }, [gameId, score, wordsFailed, saved, showToast])
-
-  const xpEarned = Math.floor(score / 10)
-
-  return (
-    <div className="max-w-md mx-auto px-4 py-8">
-      <div className="bg-white rounded-2xl border border-ice overflow-hidden shadow-sm">
-        {/* Header */}
-        <div className="gradient-aurora p-6 text-center">
-          <div className="text-4xl mb-2">🎮</div>
-          <h2 className="font-heading font-bold text-white text-xl">{gameName}</h2>
-          <p className="text-white/70 text-sm">Resultado</p>
-        </div>
-
-        <div className="p-6 flex flex-col gap-4">
-          {/* Score */}
-          <div className="text-center">
-            <p className="text-5xl font-heading font-bold text-gradient-glacier">{score}</p>
-            <p className="text-night/50 text-sm mt-1">puntos</p>
-          </div>
-
-          {/* XP */}
-          <div className="flex items-center justify-center gap-2 bg-ice rounded-xl py-3">
-            <Zap className="w-4 h-4 text-glacier" />
-            <span className="font-semibold text-glacier text-sm">+{xpEarned} XP ganada</span>
-          </div>
-
-          {/* Words failed */}
-          {wordsFailed.length > 0 && (
-            <div>
-              <p className="text-xs font-semibold text-night/50 uppercase tracking-wide mb-2">
-                Palabras a repasar
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {wordsFailed.map(w => (
-                  <span key={w} className="text-xs bg-error/10 text-red-600 rounded-full px-3 py-1">
-                    {w}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div className="flex gap-3 pt-2">
-            <button
-              onClick={onPlayAgain}
-              className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-glacier text-white font-semibold text-sm hover:bg-glacier/90 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Jugar otra vez
-            </button>
-            <button
-              onClick={() => navigate('/juegos')}
-              className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border border-ice text-night font-semibold text-sm hover:bg-snow transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50"
-            >
-              <Home className="w-4 h-4" />
-              Volver
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
+const PHRASAL_ROUNDS = 6
 
 // ─── Word Rush ────────────────────────────────────────────────────────────────
 
+/** "adiós / hasta luego" acepta cualquiera de las dos; las tildes no cuentan. */
+function matchesTranslation(answer: string, translation: string): boolean {
+  const clean = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f¿?¡!.]/g, '').replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim()
+  return [translation, ...translation.split(/[/,;]/)].some(t => clean(t) !== '' && clean(t) === clean(answer))
+}
+
 function WordRush() {
+  const load = useWordPool()
+  return <GameData load={load}>{words => <WordRushGame words={words} />}</GameData>
+}
+
+function WordRushGame({ words }: { words: Word[] }) {
   const DURATION = 60
   const [phase, setPhase] = useState<'idle' | 'playing' | 'result'>('idle')
   const [timeLeft, setTimeLeft] = useState(DURATION)
@@ -134,7 +58,7 @@ function WordRush() {
   const [score, setScore] = useState(0)
   const [wordsFailed, setWordsFailed] = useState<string[]>([])
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null)
-  const [shuffled, setShuffled] = useState(WORD_RUSH_WORDS)
+  const [shuffled, setShuffled] = useState(words)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -156,7 +80,7 @@ function WordRush() {
   }, [phase, endGame])
 
   function startGame() {
-    const s = [...WORD_RUSH_WORDS].sort(() => Math.random() - 0.5)
+    const s = shuffle(words)
     setShuffled(s)
     setCurrentIndex(0)
     setScore(0)
@@ -172,13 +96,13 @@ function WordRush() {
     e.preventDefault()
     if (phase !== 'playing') return
     const word = shuffled[currentIndex % shuffled.length]
-    const isCorrect = answer.trim().toLowerCase() === word.es.toLowerCase()
+    const isCorrect = matchesTranslation(answer, word.translation)
     if (isCorrect) {
       setScore(s => s + 10)
       setFeedback('correct')
     } else {
       setScore(s => Math.max(0, s - 5))
-      setWordsFailed(prev => prev.includes(word.en) ? prev : [...prev, word.en])
+      setWordsFailed(prev => prev.includes(word.word) ? prev : [...prev, word.word])
       setFeedback('wrong')
     }
     setAnswer('')
@@ -260,13 +184,13 @@ function WordRush() {
         {feedback === 'correct' && <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />}
         {feedback === 'wrong' && <XCircle className="w-8 h-8 text-red-500 mx-auto mb-2" />}
         {!feedback && (
-          <p className="font-heading font-bold text-white text-4xl">{word.en}</p>
+          <p className="font-heading font-bold text-white text-4xl">{word.word}</p>
         )}
         {feedback === 'correct' && (
           <p className="font-heading font-bold text-emerald-700 text-2xl">¡Correcto!</p>
         )}
         {feedback === 'wrong' && (
-          <p className="text-red-600 text-sm">La respuesta era: <strong>{word.es}</strong></p>
+          <p className="text-red-600 text-sm">La respuesta era: <strong>{word.translation}</strong></p>
         )}
       </div>
 
@@ -327,6 +251,7 @@ const TILE_COLORS: Record<LetterState, string> = {
 }
 
 function WordleGame() {
+  const [target, setTarget] = useState(() => shuffle(WORDLE_WORDS)[0])
   const [guesses, setGuesses] = useState<string[]>([])
   const [evaluations, setEvaluations] = useState<LetterState[][]>([])
   const [current, setCurrent] = useState('')
@@ -337,7 +262,7 @@ function WordleGame() {
 
   function submitGuess() {
     if (current.length !== 5 || phase !== 'playing') return
-    const eval_ = evaluateGuess(current, WORDLE_TARGET)
+    const eval_ = evaluateGuess(current, target)
     const newGuesses = [...guesses, current]
     const newEvals = [...evaluations, eval_]
     setGuesses(newGuesses)
@@ -355,7 +280,7 @@ function WordleGame() {
     setLetterStates(newLS)
     setCurrent('')
 
-    if (current === WORDLE_TARGET) setPhase('won')
+    if (current === target) setPhase('won')
     else if (newGuesses.length >= rows) setPhase('lost')
   }
 
@@ -394,15 +319,16 @@ function WordleGame() {
             {phase === 'won' ? '¡Lo lograste!' : '¡Casi lo tienes!'}
           </p>
           <p className="text-night/50 text-sm">
-            La palabra era: <strong className="text-glacier">{WORDLE_TARGET}</strong>
+            La palabra era: <strong className="text-glacier">{target}</strong>
           </p>
         </div>
         <ResultScreen
           gameName="Wordle"
           gameId="wordle"
           score={score}
-          wordsFailed={phase === 'lost' ? [WORDLE_TARGET.toLowerCase()] : []}
+          wordsFailed={phase === 'lost' ? [target.toLowerCase()] : []}
           onPlayAgain={() => {
+            setTarget(shuffle(WORDLE_WORDS.filter(w => w !== target))[0])
             setGuesses([]); setEvaluations([]); setCurrent('')
             setPhase('playing'); setLetterStates({})
           }}
@@ -487,19 +413,21 @@ function WordleGame() {
 // ─── Phrasal Verb Builder ─────────────────────────────────────────────────────
 
 function PhrasalVerbBuilder() {
+  const [rounds, setRounds] = useState(() => shuffle(PHRASAL_VERBS).slice(0, PHRASAL_ROUNDS))
+  const [failed, setFailed] = useState<string[]>([])
   const [index, setIndex] = useState(0)
   const [score, setScore] = useState(0)
-  const [correct, setCorrect] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [phase, setPhase] = useState<'playing' | 'result'>('playing')
 
   function handleChoice(option: string) {
     if (selected) return
     setSelected(option)
-    const isCorrect = option === PHRASAL_VERBS[index].correct
-    if (isCorrect) { setScore(s => s + 34); setCorrect(c => c + 1) }
+    const isCorrect = option === rounds[index].correct
+    if (isCorrect) setScore(s => s + 15)
+    else setFailed(f => [...f, `${rounds[index].verb} ${rounds[index].correct}`.toLowerCase()])
     setTimeout(() => {
-      if (index + 1 >= PHRASAL_VERBS.length) {
+      if (index + 1 >= rounds.length) {
         setPhase('result')
       } else {
         setIndex(i => i + 1)
@@ -514,35 +442,34 @@ function PhrasalVerbBuilder() {
         gameName="Phrasal Verb Builder"
         gameId="phrasal_verb_builder"
         score={score}
-        wordsFailed={PHRASAL_VERBS
-          .filter((_, i) => i >= correct)
-          .map(pv => `${pv.verb} ${pv.correct}`)}
+        wordsFailed={failed}
         onPlayAgain={() => {
-          setIndex(0); setScore(0); setCorrect(0); setSelected(null); setPhase('playing')
+          setRounds(shuffle(PHRASAL_VERBS).slice(0, PHRASAL_ROUNDS)); setFailed([])
+          setIndex(0); setScore(0); setSelected(null); setPhase('playing')
         }}
       />
     )
   }
 
-  const current = PHRASAL_VERBS[index]
+  const current = rounds[index]
 
   return (
     <div className="max-w-md mx-auto px-4 py-8 flex flex-col gap-6">
       {/* Progress */}
       <div className="flex items-center justify-between text-sm text-night/50">
-        <span>Phrasal verb {index + 1} de {PHRASAL_VERBS.length}</span>
+        <span>Phrasal verb {index + 1} de {rounds.length}</span>
         <span className="font-semibold text-glacier">{score} pts</span>
       </div>
       <div className="h-2 bg-ice rounded-full overflow-hidden">
         <div
           className="h-full gradient-glacier rounded-full transition-all"
-          style={{ width: `${((index) / PHRASAL_VERBS.length) * 100}%` }}
+          style={{ width: `${((index) / rounds.length) * 100}%` }}
         />
       </div>
 
       {/* Card */}
       <div className="gradient-aurora rounded-2xl p-8 text-center">
-        <p className="text-white/70 text-sm mb-2">Completa el phrasal verb</p>
+        <p className="text-white/70 text-sm mb-2">Completa: «{current.meaning}»</p>
         <p className="font-heading font-bold text-white text-4xl">{current.verb} ___</p>
       </div>
 
@@ -574,22 +501,19 @@ function PhrasalVerbBuilder() {
 
 // ─── Game meta ────────────────────────────────────────────────────────────────
 
-const GAME_META: Record<string, { name: string; description: string; practices: string }> = {
-  word_rush: {
-    name: 'Word Rush',
-    description: 'Responde lo más rápido posible a las tarjetas de vocabulario. ¡Contra el reloj!',
-    practices: 'Vocabulario, velocidad de respuesta',
-  },
-  wordle: {
-    name: 'Wordle',
-    description: 'Adivina la palabra de 5 letras en 6 intentos. Clásico adaptado a tu nivel.',
-    practices: 'Vocabulario, ortografía',
-  },
-  phrasal_verb_builder: {
-    name: 'Phrasal Verb Builder',
-    description: 'Combina verbos y partículas para construir los phrasal verbs correctos.',
-    practices: 'Phrasal verbs, comprensión',
-  },
+const GAMES: Record<GameId, ComponentType> = {
+  word_rush: WordRush,
+  wordle: WordleGame,
+  phrasal_verb_builder: PhrasalVerbBuilder,
+  listening_bingo: ListeningBingo,
+  hangman: Hangman,
+  error_detective: ErrorDetective,
+  story_order: StoryOrder,
+  sentence_builder: SentenceBuilder,
+  escape_room: EscapeRoom,
+  stress_hunter: StressHunter,
+  collocation_match: CollocationMatch,
+  boss_battle: BossBattle,
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
@@ -597,9 +521,11 @@ const GAME_META: Record<string, { name: string; description: string; practices: 
 export default function JuegoPage() {
   const { juego } = useParams<{ juego: string }>()
   const navigate = useNavigate()
-  const meta = juego ? GAME_META[juego] : null
+  const meta = allGames.find(g => g.id === juego)
 
-  if (!meta) {
+  const Game = meta && GAMES[meta.id]
+
+  if (!meta || !Game) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16 text-center">
         <p className="text-night/50 text-lg mb-4">Juego no encontrado.</p>
@@ -634,9 +560,7 @@ export default function JuegoPage() {
       </header>
 
       {/* Game content */}
-      {juego === 'word_rush' && <WordRush />}
-      {juego === 'wordle' && <WordleGame />}
-      {juego === 'phrasal_verb_builder' && <PhrasalVerbBuilder />}
+      <Game />
     </div>
   )
 }

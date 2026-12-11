@@ -3,11 +3,12 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import {
   Home, Map, Layers, BookOpen, Gamepad2,
   Headphones, NotebookPen, TrendingUp, Award,
-  Settings, LogOut,
+  MessageCircle, Settings, LogOut,
   ChevronLeft, ChevronRight,
   ChevronDown, Check,
 } from 'lucide-react'
 import AppBrand from '../ui/AppBrand'
+import Avatar from '../ui/Avatar'
 import type { PendingCounts } from './usePendingCounts'
 import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 
@@ -26,6 +27,7 @@ const learnItems: NavItem[] = [
   { to: '/ruta',     label: 'Mi ruta',      icon: Map },
   { to: '/repaso',   label: 'Repaso',       icon: Layers },
   { to: '/palabras', label: 'Palabras',     icon: BookOpen },
+  { to: '/conversacion', label: 'Conversación', icon: MessageCircle },
   { to: '/juegos',   label: 'Juegos',       icon: Gamepad2 },
 ]
 
@@ -48,15 +50,6 @@ const plans = [
 ]
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function getInitials(name: string) {
-  return name
-    .split(' ')
-    .slice(0, 2)
-    .map(w => w[0])
-    .join('')
-    .toUpperCase()
-}
 
 function SectionLabel({ label }: { label: string }) {
   return (
@@ -241,8 +234,6 @@ export default function Sidebar({ pending }: { pending: PendingCounts }) {
     navigate('/login', { replace: true })
   }
 
-  const initials = user?.fullName ? getInitials(user.fullName) : '?'
-
   return (
     <aside
       className={`
@@ -320,9 +311,7 @@ export default function Sidebar({ pending }: { pending: PendingCounts }) {
         {/* User row */}
         <div className={`flex items-center gap-2.5 px-3 py-2 ${collapsed ? 'justify-center' : ''}`}>
           {/* Avatar */}
-          <div className="w-8 h-8 rounded-full bg-glacier/20 text-glacier flex items-center justify-center text-xs font-bold shrink-0">
-            {initials}
-          </div>
+          <Avatar className="w-8 h-8 text-xs" />
 
           {!collapsed && (
             <>

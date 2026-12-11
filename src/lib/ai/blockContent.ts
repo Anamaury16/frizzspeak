@@ -1,4 +1,4 @@
-import { runTask, type Level, type TaskOutput } from './index'
+import { runTask, type Level, type SpanishHelp, type TaskOutput } from './index'
 
 export type GeneratedInput = TaskOutput<'input'>
 export type GeneratedVocabWord = TaskOutput<'vocabulary'>['words'][number]
@@ -17,8 +17,8 @@ export async function generateBlockVocabulary(topic: string, level: Level, count
   return (await runTask('vocabulary', { topic, level, count })).words
 }
 
-export function generateBlockGrammar(topic: string, grammarFocus: string, level: Level): Promise<GeneratedGrammar> {
-  return runTask('grammar', { topic, grammarFocus, level })
+export function generateBlockGrammar(topic: string, grammarFocus: string, level: Level, help: SpanishHelp): Promise<GeneratedGrammar> {
+  return runTask('grammar', { topic, grammarFocus, level, help })
 }
 
 export async function generateBlockPractice(
@@ -34,6 +34,6 @@ export function generateBlockSimulation(topic: string, level: Level): Promise<Ge
   return runTask('simulation', { topic, level })
 }
 
-export function generateBlockWriting(topic: string, level: Level): Promise<GeneratedWriting> {
-  return runTask('writing', { topic, level })
+export function generateBlockWriting(topic: string, level: Level, help: SpanishHelp): Promise<GeneratedWriting> {
+  return runTask('writing', { topic, level, help })
 }

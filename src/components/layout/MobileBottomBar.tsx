@@ -19,8 +19,8 @@ export default function MobileBottomBar({ pending }: { pending: PendingCounts })
   return (
     <>
       <nav
-        className="fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-white/50"
-        style={{ background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(16px)' }}
+        className="fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-ice"
+        style={{ background: 'color-mix(in srgb, var(--surface) 92%, transparent)', backdropFilter: 'blur(16px)' }}
       >
         <div className="flex" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
 

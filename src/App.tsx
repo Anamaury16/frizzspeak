@@ -23,6 +23,8 @@ import PalabraDetailPage from './pages/palabras/PalabraDetailPage'
 import JuegosPage from './pages/juegos/JuegosPage'
 import JuegoPage from './pages/juegos/JuegoPage'
 
+import ConversacionPage from './pages/conversacion/ConversacionPage'
+
 import TareasPage from './pages/tareas/TareasPage'
 
 import NotasPage from './pages/notas/NotasPage'
@@ -55,6 +57,7 @@ function App() {
                 <Route path="/repaso" element={<RepasoPage />} />
                 <Route path="/palabras" element={<PalabrasPage />} />
                 <Route path="/palabras/:id" element={<PalabraDetailPage />} />
+                <Route path="/conversacion" element={<ConversacionPage />} />
                 <Route path="/juegos" element={<JuegosPage />} />
                 <Route path="/juegos/:juego" element={<JuegoPage />} />
                 <Route path="/tareas" element={<TareasPage />} />

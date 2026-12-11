@@ -91,10 +91,10 @@ export async function createNote(enrollmentId: string, template: NoteTemplate, t
   return mapNote(data)
 }
 
-export async function updateNote(noteId: string, sections: NoteSection[]): Promise<Note> {
+export async function updateNote(noteId: string, title: string, sections: NoteSection[]): Promise<Note> {
   const { data, error } = await supabase
     .from('notes')
-    .update({ sections, updated_at: new Date().toISOString() })
+    .update({ title, sections, updated_at: new Date().toISOString() })
     .eq('id', noteId)
     .select()
     .single()

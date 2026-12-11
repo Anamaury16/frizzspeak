@@ -2,9 +2,10 @@ import { useEffect } from 'react'
 import { useNavigate, NavLink } from 'react-router-dom'
 import {
   BookOpen, Gamepad2, Headphones, TrendingUp, Award,
-  Settings, Map, LogOut, X,
+  MessageCircle, Settings, Map, LogOut, X,
 } from 'lucide-react'
 import { useAuth, useEnrollment } from '../../contexts/AuthContext'
+import Avatar from '../ui/Avatar'
 
 interface MobileMoreSheetProps {
   open: boolean
@@ -14,6 +15,7 @@ interface MobileMoreSheetProps {
 
 const gridItems = [
   { to: '/palabras',     label: 'Palabras',     icon: BookOpen },
+  { to: '/conversacion', label: 'Conversación',  icon: MessageCircle },
   { to: '/juegos',       label: 'Juegos',        icon: Gamepad2 },
   { to: '/tareas',       label: 'Tareas',        icon: Headphones },
   { to: '/progreso',     label: 'Progreso',      icon: TrendingUp },
@@ -120,11 +122,7 @@ export default function MobileMoreSheet({ open, pendingTasks, onClose }: MobileM
         <div className="px-5 pb-8">
           <div className="flex items-center justify-between bg-snow rounded-2xl px-4 py-3">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-glacier/20 text-glacier flex items-center justify-center text-xs font-bold">
-                {user?.fullName
-                  ? user.fullName.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase()
-                  : '?'}
-              </div>
+              <Avatar className="w-8 h-8 text-xs" />
               <span className="text-sm font-medium text-night truncate max-w-[160px]">
                 {user?.fullName ?? 'Usuario'}
               </span>

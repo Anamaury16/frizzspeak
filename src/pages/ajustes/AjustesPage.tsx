@@ -7,6 +7,8 @@ import { updateFullName } from '../../services/user'
 import { changePassword, WrongPasswordError } from '../../services/auth'
 import { MODE_LABELS } from '../../services/progress'
 import type { UserSettings, AppearanceMode, AudioAccent, PlaybackSpeed, SpanishHelpLevel } from '../../types'
+import Avatar from '../../components/ui/Avatar'
+import { toAvatar } from '../../lib/avatar'
 import PageHeader from '../../components/layout/PageHeader'
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -52,7 +54,7 @@ function PillOption<T extends string | number>({
 
 export default function AjustesPage() {
   const navigate = useNavigate()
-  const { logout, user, settings, saveSettings } = useAuth()
+  const { logout, user, avatarUrl, settings, saveSettings, saveAvatar } = useAuth()
   const enrollment = useEnrollment()
   const { showToast } = useToast()
 
@@ -65,6 +67,21 @@ export default function AjustesPage() {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [savingPassword, setSavingPassword] = useState(false)
+
+  const [savingAvatar, setSavingAvatar] = useState(false)
+
+  async function handleAvatar(file: File | null) {
+    setSavingAvatar(true)
+    try {
+      await saveAvatar(file ? await toAvatar(file) : null)
+      showToast(file ? 'Foto actualizada' : 'Foto eliminada', 'success')
+    } catch (err) {
+      console.error(err)
+      showToast('No pudimos usar esa imagen. Prueba con un JPG o PNG.', 'error')
+    } finally {
+      setSavingAvatar(false)
+    }
+  }
 
   async function handleSaveProfile() {
     if (!user) return
@@ -160,20 +177,30 @@ export default function AjustesPage() {
 
         {/* Avatar */}
         <div className="flex items-center gap-4 mb-5">
-          <div className="w-14 h-14 rounded-full gradient-glacier flex items-center justify-center text-white font-heading font-bold text-lg shadow-sm shrink-0">
-            {fullName
-              .split(' ')
-              .slice(0, 2)
-              .map((n) => n[0])
-              .join('')
-              .toUpperCase() || 'U'}
-          </div>
-          <button
-            onClick={() => showToast('Próximamente: cambio de foto de perfil', 'info')}
-            className="text-sm font-semibold text-glacier hover:text-glacier/80 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50 rounded-lg px-1"
-          >
-            Cambiar foto
-          </button>
+          <Avatar className="w-14 h-14 text-lg" />
+          <label className="text-sm font-semibold text-glacier hover:text-glacier/80 transition-colors cursor-pointer rounded-lg px-1 focus-within:ring-2 focus-within:ring-glacier/50">
+            {savingAvatar ? 'Guardando…' : 'Cambiar foto'}
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              disabled={savingAvatar}
+              onChange={e => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void handleAvatar(file)
+              }}
+            />
+          </label>
+          {avatarUrl && (
+            <button
+              onClick={() => void handleAvatar(null)}
+              disabled={savingAvatar}
+              className="text-sm text-night/50 hover:text-night transition-colors"
+            >
+              Quitar
+            </button>
+          )}
         </div>
 
         <div className="space-y-3 mb-4">
@@ -417,7 +444,7 @@ export default function AjustesPage() {
               Ayuda en español
             </p>
             <p className="text-xs text-night/40 mb-3">
-              Cuánto apoyo en español quieres en las clases
+              Mucha: traducciones a la vista. Poca: aparecen al tocarlas. Ninguna: además, las explicaciones van en inglés.
             </p>
             <div className="flex gap-2 flex-wrap">
               {(

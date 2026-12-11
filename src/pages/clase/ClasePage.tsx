@@ -17,6 +17,8 @@ import { ExitConfirmModal } from '../../components/layout/FocusLayout'
 import AudioPlayer from '../../components/ui/AudioPlayer'
 import { useToast } from '../../contexts/ToastContext'
 import { useAuth, useEnrollment } from '../../contexts/AuthContext'
+import { assignDayTask, getTasks } from '../../services/tasks'
+import Translation from '../../components/ui/Translation'
 import { saveWords, wordIdFor } from '../../services/words'
 import { getDueCards, rateCard } from '../../services/flashcards'
 import { describeInterval, nextSchedule } from '../../lib/srs'
@@ -26,7 +28,7 @@ import {
 } from '../../services/progress'
 import { cleanQuestions, isCorrectAnswer, type SimpleQuestion } from '../../lib/grading'
 import { clearLessonCache, readLessonCache, writeLessonCache } from '../../lib/lessonCache'
-import type { Word, Day, CEFRLevel, Flashcard, QuizAnswer, SRSRating } from '../../types'
+import type { Word, Day, CEFRLevel, Flashcard, QuizAnswer, SpanishHelpLevel, SRSRating, Task } from '../../types'
 import {
   generateBlockInput,
   generateBlockVocabulary,
@@ -199,6 +201,15 @@ function WordPanel({
 // ─── Commitment Review Block ──────────────────────────────────────────────────
 
 function CommitmentReviewBlock({ previousDay, onComplete }: { previousDay: Day | null; onComplete: () => void }) {
+  const { id: enrollmentId } = useEnrollment()
+  const [tasks, setTasks] = useState<Task[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    getTasks(enrollmentId, 'pending').then(t => { if (!cancelled) setTasks(t) }).catch(console.error)
+    return () => { cancelled = true }
+  }, [enrollmentId])
+
   return (
     <div className="flex flex-col gap-4">
       <div className="bg-white rounded-2xl border border-ice p-5 flex flex-col gap-3">
@@ -232,6 +243,17 @@ function CommitmentReviewBlock({ previousDay, onComplete }: { previousDay: Day |
           </div>
         )}
       </div>
+      {tasks.length > 0 && (
+        <div className="bg-amber-50 rounded-2xl border border-amber-200 p-4">
+          <p className="text-sm font-semibold text-amber-700 mb-1">
+            {tasks.length === 1 ? 'Tienes una tarea pendiente' : `Tienes ${tasks.length} tareas pendientes`}
+          </p>
+          <ul className="text-sm text-night/70 list-disc pl-5">
+            {tasks.slice(0, 3).map(t => <li key={t.id}>{t.title}</li>)}
+          </ul>
+          <p className="text-xs text-night/50 mt-2">Puedes hacerlas cuando quieras desde Mis tareas.</p>
+        </div>
+      )}
       <button
         onClick={onComplete}
         className="w-full py-3 rounded-xl bg-glacier text-white font-semibold hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
@@ -550,7 +572,7 @@ function VocabularyBlock({
                 </div>
               </div>
 
-              <p className="text-night/70 font-medium text-sm">{w.translation}</p>
+              <p className="text-night/70 font-medium text-sm"><Translation text={w.translation} /></p>
 
               <p className="text-xs text-night/50 italic">"{w.exampleSentence}"</p>
 
@@ -630,7 +652,7 @@ function GrammarBlock({
                   )
                 : ex.sentence}
             </p>
-            <p className="text-xs text-night/50 italic">{ex.translation}</p>
+            <p className="text-xs text-night/50 italic"><Translation text={ex.translation} /></p>
             <div className="mt-1"><AudioPlayer text={ex.sentence} compact /></div>
           </div>
         ))}
@@ -899,6 +921,7 @@ function SimulationBlock({
   onComplete: () => void
   level?: CEFRLevel
 }) {
+  const { settings } = useAuth()
   // El estudiante responde a cada intervención del personaje.
   const lines = (block.turns ?? []).filter(t => t.speaker === 'character' && t.text.trim()).map(t => t.text)
   const [lineIndex, setLineIndex] = useState(0)
@@ -945,7 +968,7 @@ function SimulationBlock({
         .map(m => m.text)
         .join('\n')
       const { correctGrammar } = await import('../../lib/ai/grammar')
-      const result = await correctGrammar(studentText, level)
+      const result = await correctGrammar(studentText, level, settings.spanishHelpLevel)
       setCorrection(result)
     } catch {
       onComplete()
@@ -1098,6 +1121,7 @@ function WritingBlock({
   writingHints?: string[]
   level?: CEFRLevel
 }) {
+  const { settings } = useAuth()
   const [text, setText] = useState('')
   const [correcting, setCorrecting] = useState(false)
   const [correction, setCorrection] = useState<import('../../lib/ai/grammar').GrammarCorrection | null>(null)
@@ -1111,7 +1135,7 @@ function WritingBlock({
     setCorrecting(true)
     try {
       const { correctGrammar } = await import('../../lib/ai/grammar')
-      const result = await correctGrammar(text, level)
+      const result = await correctGrammar(text, level, settings.spanishHelpLevel)
       setCorrection(result)
     } catch {
       // If AI fails, let user continue anyway
@@ -1348,7 +1372,7 @@ function EvaluationBlock({
           <div className="bg-glacier/10 rounded-2xl border border-glacier/20 p-4">
             <p className="text-sm font-semibold text-glacier mb-1">Tu compromiso de hoy</p>
             <p className="text-sm text-night/70 leading-relaxed">
-              Usa 3 palabras de la clase de hoy en una conversación o escríbelas en tus notas.
+              Al terminar te dejaremos una tarea corta en Mis tareas, con palabras de esta clase.
             </p>
           </div>
         )}
@@ -1457,7 +1481,9 @@ function assertNotEmpty<T>(items: T[]): T[] {
   return items
 }
 
-async function generateBlock(type: BlockType, day: Day, level: CEFRLevel, idx: number): Promise<Partial<MockBlock>> {
+async function generateBlock(
+  type: BlockType, day: Day, level: CEFRLevel, idx: number, help: SpanishHelpLevel,
+): Promise<Partial<MockBlock>> {
   switch (type) {
     case 'input':
       return generateBlockInput(day.topic, day.grammarFocus, level)
@@ -1478,7 +1504,7 @@ async function generateBlock(type: BlockType, day: Day, level: CEFRLevel, idx: n
     }
 
     case 'grammar': {
-      const g = await generateBlockGrammar(day.topic, day.grammarFocus, level)
+      const g = await generateBlockGrammar(day.topic, day.grammarFocus, level, help)
       return { discoveryQuestion: g.discoveryQuestion, explanation: g.explanation, examples: g.examples }
     }
 
@@ -1496,7 +1522,7 @@ async function generateBlock(type: BlockType, day: Day, level: CEFRLevel, idx: n
     }
 
     case 'writing': {
-      const w = await generateBlockWriting(day.topic, level)
+      const w = await generateBlockWriting(day.topic, level, help)
       return { writingPrompt: w.prompt, writingHints: w.hints }
     }
 
@@ -1524,7 +1550,7 @@ export default function ClasePage() {
   const { modulo = 'a1', dia = '1' } = useParams<{ modulo: string; dia: string }>()
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const { refreshEnrollment } = useAuth()
+  const { refreshEnrollment, settings } = useAuth()
   const enrollment = useEnrollment()
 
   const dayId = `day-${modulo}-${dia}`
@@ -1608,7 +1634,7 @@ export default function ClasePage() {
     if (inFlight.current.has(requestKey)) return
     inFlight.current.add(requestKey)
 
-    generateBlock(baseBlocks[idx].type, day, level, idx)
+    generateBlock(baseBlocks[idx].type, day, level, idx, settings.spanishHelpLevel)
       .then(content => {
         setAiContent(prev => {
           const next = new Map(prev).set(idx, content)
@@ -1656,6 +1682,8 @@ export default function ClasePage() {
       await logStudyMinutes(enrollment.id, takeStudyMinutes())
       const xp = await completeDay(enrollment, dayId)
       clearLessonCache(enrollment.id, dayId)
+      // La tarea es un extra: si falla, el día ya quedó guardado.
+      if (xp > 0) await assignDayTask(enrollment.id, day, level, dayWords.map(w => w.word)).catch(console.error)
       await refreshEnrollment()
       showToast(xp > 0 ? `¡Día completado! +${xp} XP` : '¡Día repasado!', 'success')
       navigate('/ruta')

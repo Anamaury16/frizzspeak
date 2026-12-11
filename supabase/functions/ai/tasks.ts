@@ -10,7 +10,11 @@ const level = z.enum(['A1', 'A2', 'B1', 'B2', 'C1'])
 const topic = z.string().trim().min(1).max(300)
 const grammarFocus = z.string().trim().min(1).max(300)
 const language = z.enum(['inglés', 'portugués', 'francés'])
+/** Ajuste "Ayuda en español": con 'none' las explicaciones van en inglés. */
+const help = z.enum(['lots', 'little', 'none']).optional()
 const count = z.number().int().min(1).max(20)
+
+const explainIn = (h?: 'lots' | 'little' | 'none') => (h === 'none' ? 'IN SIMPLE ENGLISH' : 'IN SPANISH')
 
 // ─── Respuestas ───────────────────────────────────────────────────────────────
 
@@ -137,6 +141,27 @@ const ExamSchema = z.object({
   simulation: z.object({ scenario: z.string(), questions: z.array(z.string()) }),
 })
 
+const ErrorsSchema = z.object({
+  items: z.array(z.object({
+    correctSentence: z.string(),
+    wrongSentence: z.string(),
+    explanation: z.string(),
+  })),
+})
+
+const StorySchema = z.object({ title: z.string(), sentences: z.array(z.string()) })
+
+const EscapeSchema = z.object({
+  intro: z.string(),
+  puzzles: z.array(z.object({
+    scene: z.string(),
+    question: z.string(),
+    options: z.array(z.string()),
+    correctAnswer: z.string(),
+    hint: z.string(),
+  })),
+})
+
 // ─── Tareas ───────────────────────────────────────────────────────────────────
 
 type Provider = 'gemini' | 'groq'
@@ -193,21 +218,21 @@ Adapt difficulty to ${level}.`,
 
   grammar: task({
     provider: 'gemini',
-    input: z.object({ topic, grammarFocus, level }),
+    input: z.object({ topic, grammarFocus, level, help }),
     output: GrammarSchema,
-    prompt: ({ topic, grammarFocus, level }) => `Generate grammar block content in English for a ${level} student.
+    prompt: ({ topic, grammarFocus, level, help }) => `Generate grammar block content in English for a ${level} student.
 
 Topic: "${topic}"
 Grammar focus: "${grammarFocus}"
 
 Include:
-- discoveryQuestion: a discovery question IN SPANISH asking the student to notice the pattern (e.g. "¿Qué notas sobre el verbo 'to be' en estas frases?")
-- explanation: clear explanation IN SPANISH of the grammar rule
+- discoveryQuestion: a discovery question ${explainIn(help)} asking the student to notice the pattern (e.g. "¿Qué notas sobre el verbo 'to be' en estas frases?")
+- explanation: clear explanation ${explainIn(help)} of the grammar rule
 - examples: 3-4 English example sentences, each with:
   - sentence: the full English sentence
   - translation: Spanish translation
   - highlight: the key grammatical word/form to highlight (must be a substring of sentence)
-- tip: practical tip IN SPANISH to remember or apply the rule
+- tip: practical tip ${explainIn(help)} to remember or apply the rule
 
 Adapt complexity to ${level}. Use professional/workplace context.`,
   }),
@@ -251,14 +276,14 @@ Topic: "${topic}"`,
 
   writing: task({
     provider: 'gemini',
-    input: z.object({ topic, level }),
+    input: z.object({ topic, level, help }),
     output: WritingSchema,
-    prompt: ({ topic, level }) => `Generate a writing prompt in English for a ${level} student about: "${topic}".
+    prompt: ({ topic, level, help }) => `Generate a writing prompt in English for a ${level} student about: "${topic}".
 
 Include:
-- prompt: the writing task IN SPANISH telling the student what to write in English
+- prompt: the writing task ${explainIn(help)} telling the student what to write in English
 - minWords: minimum word count (30 for A1-A2, 50 for B1, 80 for B2-C1)
-- hints: 2-3 helpful hints or suggested structures IN SPANISH to guide the student
+- hints: 2-3 helpful hints or suggested structures ${explainIn(help)} to guide the student
 
 The writing task should be realistic and practical for professional/daily life.`,
   }),
@@ -316,15 +341,56 @@ Question rules:
 - Every question must have one unambiguous answer. Keep the difficulty at ${level}.`,
   }),
 
+  gameErrors: task({
+    provider: 'groq',
+    input: z.object({ level }),
+    output: ErrorsSchema,
+    prompt: ({ level }) => `Create 8 items for a "find the grammar mistake" game for a Spanish-speaking ${level} student.
+
+For each item:
+- correctSentence: a correct, natural English sentence (5-12 words, varied everyday topics)
+- wrongSentence: the same sentence with exactly ONE word replaced by another single word. Same number of words, same order, everything else identical
+- explanation: one short sentence IN SPANISH explaining the rule
+
+The replacement must be a clear grammar error that no native speaker would accept, never a matter of style. Use only these kinds: subject-verb agreement (She have), verb tense or form (I goed, He can swims), "to be" vs "have" for age (I have 20 years old), fixed prepositions (depends of, married with), a/an, much/many, possessives (he/his), since/for.`,
+  }),
+
+  gameStory: task({
+    provider: 'gemini',
+    input: z.object({ level }),
+    output: StorySchema,
+    prompt: ({ level }) => `Write a very short original story in English for a ${level} student, as exactly 6 sentences in chronological order.
+
+- Each sentence is 6-16 words
+- Only one order must make sense: use time markers and references (then, after that, finally, she, it...)
+- title: a short title in English that does not reveal the order
+- Do not number the sentences`,
+  }),
+
+  gameEscape: task({
+    provider: 'gemini',
+    input: z.object({ level }),
+    output: EscapeSchema,
+    prompt: ({ level }) => `Create an escape room text adventure in English for a ${level} student.
+
+- intro: 1-2 sentences in English setting the scene
+- puzzles: exactly 5 puzzles that progress through the rooms until the exit. Each one has:
+  - scene: 1-3 sentences in English describing what the player finds (a note, a sign, a locked box...)
+  - question: an English question that is answered by understanding the scene, its vocabulary or its grammar
+  - options: exactly 4 different answers
+  - correctAnswer: copied exactly from options; only one can be correct
+  - hint: a short hint IN SPANISH that does not give away the answer`,
+  }),
+
   correction: task({
     provider: 'groq',
-    input: z.object({ text: z.string().trim().min(1).max(5000), level, language }),
+    input: z.object({ text: z.string().trim().min(1).max(5000), level, language, help }),
     output: CorrectionSchema,
-    prompt: ({ text, level, language }) => `Eres un profesor de ${language} experto. Corrige el siguiente texto escrito por un estudiante de nivel ${level}.
+    prompt: ({ text, level, language, help }) => `Eres un profesor de ${language} experto. Corrige el siguiente texto escrito por un estudiante de nivel ${level}.
 
 Texto del estudiante: "${text}"
 
-Proporciona correcciones detalladas, adaptadas al nivel ${level}. Sé constructivo y alentador.`,
+Proporciona correcciones detalladas, adaptadas al nivel ${level}. Sé constructivo y alentador. Escribe las explicaciones y el comentario final en ${help === 'none' ? 'inglés sencillo' : 'español'}.`,
   }),
 }
 
