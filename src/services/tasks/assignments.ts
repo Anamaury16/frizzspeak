@@ -1,11 +1,10 @@
 import type { CEFRLevel, TaskType } from '../../types'
+import { READINGS, readingFor } from './readings'
 
-// Tareas de cada día: canciones en los días impares y artículos en los pares.
-// Canciones conocidas, de letra clara y sin lenguaje explícito. Los artículos son
-// de Wikipedia, cuyas direcciones no cambian: en inglés sencillo hasta A2.
+// Tareas de cada día: canciones en los días impares y lecturas propias en los
+// pares. Canciones conocidas, de letra clara y sin lenguaje explícito.
 
 interface Song { title: string; artist: string; about: string }
-interface Article { title: string; wiki: 'simple' | 'en'; page: string }
 
 const SONGS: Record<CEFRLevel, Record<number, Song>> = {
   A1: {
@@ -35,34 +34,6 @@ const SONGS: Record<CEFRLevel, Record<number, Song>> = {
   },
 }
 
-const ARTICLES: Record<CEFRLevel, Record<number, Article>> = {
-  A1: {
-    2: { title: 'Nationality', wiki: 'simple', page: 'Nationality' },
-    4: { title: 'Habit', wiki: 'simple', page: 'Habit' },
-    6: { title: 'English language', wiki: 'simple', page: 'English_language' },
-  },
-  A2: {
-    2: { title: 'Vacation', wiki: 'simple', page: 'Vacation' },
-    4: { title: 'Health', wiki: 'simple', page: 'Health' },
-    6: { title: 'Employment', wiki: 'simple', page: 'Employment' },
-  },
-  B1: {
-    2: { title: 'Email', wiki: 'simple', page: 'Email' },
-    4: { title: 'Negotiation', wiki: 'en', page: 'Negotiation' },
-    6: { title: 'Teamwork', wiki: 'en', page: 'Teamwork' },
-  },
-  B2: {
-    2: { title: 'Debate', wiki: 'en', page: 'Debate' },
-    4: { title: 'Cross-cultural communication', wiki: 'en', page: 'Cross-cultural_communication' },
-    6: { title: 'Persuasion', wiki: 'en', page: 'Persuasion' },
-  },
-  C1: {
-    2: { title: 'Peer review', wiki: 'en', page: 'Peer_review' },
-    4: { title: 'Diplomacy', wiki: 'en', page: 'Diplomacy' },
-    6: { title: 'Rhetoric', wiki: 'en', page: 'Rhetoric' },
-  },
-}
-
 const SONG_QUESTIONS: Record<CEFRLevel, string> = {
   A1: 'Is the song happy or sad? What is it about? Write 2 or 3 short sentences and one word you understood.',
   A2: 'What is the song about? How does the singer feel? Which line do you like, and why?',
@@ -71,21 +42,7 @@ const SONG_QUESTIONS: Record<CEFRLevel, string> = {
   C1: 'Analyse the song: its main message, the images or metaphors it uses, and why it still matters today.',
 }
 
-const ARTICLE_QUESTIONS: Record<CEFRLevel, string> = {
-  A1: 'What is the article about? Write 2 or 3 short sentences and one thing you learned.',
-  A2: 'What is the main idea of the article? Write two facts you learned.',
-  B1: 'Summarise the main idea in your own words and say what you found most interesting.',
-  B2: 'Summarise the key ideas and explain how they relate to your own experience.',
-  C1: 'Write a short critical summary: the main argument, and one point you agree or disagree with, and why.',
-}
-
-const READ_SCOPE: Record<CEFRLevel, string> = {
-  A1: 'Lee solo el primer párrafo. No tienes que entender todas las palabras.',
-  A2: 'Lee la primera parte del artículo.',
-  B1: 'Lee la introducción del artículo.',
-  B2: 'Lee la introducción y una sección que te interese.',
-  C1: 'Lee la introducción y una sección que te interese.',
-}
+const READING_MINUTES: Record<CEFRLevel, number> = { A1: 10, A2: 10, B1: 15, B2: 15, C1: 20 }
 
 /** Palabras mínimas de la respuesta, según el nivel. */
 export const MIN_ANSWER_WORDS: Record<CEFRLevel, number> = { A1: 12, A2: 25, B1: 40, B2: 60, C1: 80 }
@@ -96,7 +53,7 @@ export interface TaskTemplate {
   title: string
   artist?: string
   platform: string
-  url: string
+  url?: string
   durationMinutes: number
   instructions: string
   question: string
@@ -117,20 +74,21 @@ export function taskFor(level: CEFRLevel, dayNumber: number): TaskTemplate {
       question: SONG_QUESTIONS[level],
     }
   }
-  const article = ARTICLES[level][dayNumber] ?? ARTICLES[level][6]
+  const reading = READINGS[level][dayNumber] ?? READINGS[level][6]
   return {
     type: 'article',
     kind: 'article',
-    title: article.title,
-    platform: article.wiki === 'simple' ? 'Wikipedia en inglés sencillo' : 'Wikipedia',
-    url: `https://${article.wiki}.wikipedia.org/wiki/${article.page}`,
-    durationMinutes: 15,
-    instructions: `${READ_SCOPE[level]} Después responde la pregunta en inglés, con tus propias palabras.`,
-    question: ARTICLE_QUESTIONS[level],
+    title: reading.title,
+    platform: `${reading.genre} de FrizzSpeak`,
+    durationMinutes: READING_MINUTES[level],
+    instructions: level === 'A1'
+      ? 'Lee el texto con calma y escúchalo si quieres. No tienes que entender todas las palabras. Después responde la pregunta en inglés.'
+      : 'Lee el texto, escúchalo si quieres, y responde la pregunta en inglés con tus propias palabras.',
+    question: reading.question,
   }
 }
 
-/** Resumen verificado de cada canción y artículo, para que la IA compare la respuesta. */
+/** Resumen verificado de cada canción, para que la IA compare la respuesta. */
 const REFERENCES: Record<string, string> = {
   "Hello, Goodbye": "A cheerful song built on opposites: one person says goodbye, yes, stop or high, and the singer answers hello, no, go or low. It is about two people who never agree.",
   "Count on Me": "A happy song about friendship: the singer promises a friend that he will always be there for them, for example if they are lost at sea or cannot sleep at night.",
@@ -147,23 +105,9 @@ const REFERENCES: Record<string, string> = {
   "Englishman in New York": "A song about an Englishman living in New York who feels like a legal alien. It is about being yourself, keeping your manners and not changing to fit in.",
   "Bohemian Rhapsody": "A dramatic, opera-like song in which a young man confesses to his mother that he has killed a man, then faces judgement and his own fate.",
   "The Times They Are A-Changin'": "A 1960s protest song warning politicians, writers and parents that society is changing quickly and that the old ways are disappearing.",
-  "Nationality": "Nationality is the legal relationship between a person and a country. People usually get it from the country where they were born or from their parents.",
-  "Habit": "A habit is something a person does regularly, often without thinking about it. Habits can be good or bad, and they can be learned or changed.",
-  "English language": "English is a language that started in England and is now spoken all over the world, as a first language by many people and as a second language by many more.",
-  "Vacation": "A vacation is a period of time away from work or school, often used to travel, rest or spend time with family.",
-  "Health": "Health is the condition of the body and mind. It includes physical, mental and social well-being, not only the absence of illness.",
-  "Employment": "Employment is a relationship in which a person works for an employer and receives money in exchange, usually under a contract.",
-  "Email": "Email is a way to send digital messages between people using computers and networks. It has been used since the 1960s and 1970s and is now used by billions of people.",
-  "Negotiation": "Negotiation is a dialogue between two or more parties to reach an agreement, solve a problem or find a beneficial outcome.",
-  "Teamwork": "Teamwork is the collaborative effort of a group of people to achieve a common goal or complete a task in an effective way.",
-  "Debate": "Debate is a structured discussion in which people present arguments for and against a topic, often following rules, as in politics or competitions.",
-  "Cross-cultural communication": "Cross-cultural communication studies how people from different cultural backgrounds communicate, and the misunderstandings and challenges that can appear.",
-  "Persuasion": "Persuasion is the process of trying to change people's beliefs, attitudes or behaviour through communication, using arguments, emotions or credibility.",
-  "Peer review": "Peer review is the evaluation of work, especially scientific research, by other experts in the same field before it is published, to check its quality.",
-  "Diplomacy": "Diplomacy is the practice of negotiating and managing relations between countries or groups, usually through official representatives called diplomats.",
-  "Rhetoric": "Rhetoric is the art of persuasion through speaking and writing. It has been studied since ancient Greece, where Aristotle described its main methods.",
 }
 
+/** Lo que la IA usa para revisar: el resumen de la canción o el texto completo de la lectura. */
 export function referenceFor(title: string): string | undefined {
-  return REFERENCES[title]
+  return REFERENCES[title] ?? readingFor(title)?.text
 }

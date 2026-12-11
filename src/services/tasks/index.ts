@@ -1,8 +1,10 @@
 import { supabase } from '../../lib/supabase'
 import type { CEFRLevel, Day, Task, TaskStatus, TaskType } from '../../types'
 import { taskFor } from './assignments'
+import { LEGACY_ARTICLE_DAYS } from './readings'
 
 export { MIN_ANSWER_WORDS, referenceFor } from './assignments'
+export { readingFor } from './readings'
 
 function mapTask(row: Record<string, unknown>): Task {
   return {
@@ -38,7 +40,35 @@ export async function getTasks(enrollmentId: string, status?: TaskStatus): Promi
 
   const { data, error } = await query
   if (error) throw new Error(error.message)
-  return (data ?? []).map(mapTask)
+  return Promise.all((data ?? []).map(mapTask).map(upgradeLegacyTask))
+}
+
+/**
+ * Las tareas pendientes de Wikipedia se cambian por la lectura propia del mismo
+ * día, con su pregunta. Las ya completadas se quedan como estaban.
+ */
+async function upgradeLegacyTask(task: Task): Promise<Task> {
+  const day = LEGACY_ARTICLE_DAYS[task.title]
+  if (task.status !== 'pending' || task.type !== 'article' || !day || !task.url?.includes('wikipedia.org')) return task
+  const t = taskFor(task.level, day)
+  const { data, error } = await supabase
+    .from('tasks')
+    .update({
+      title: t.title,
+      platform: t.platform,
+      url: null,
+      duration_minutes: t.durationMinutes,
+      instructions: t.instructions,
+      verification_note: t.question,
+    })
+    .eq('id', task.id)
+    .select()
+    .single()
+  if (error) {
+    console.error(error)
+    return task
+  }
+  return mapTask(data)
 }
 
 export async function getTask(taskId: string): Promise<Task | null> {
@@ -83,7 +113,7 @@ export async function assignDayTask(enrollmentId: string, day: Day, level: CEFRL
     title: t.title,
     artist: t.artist ?? null,
     platform: t.platform,
-    url: t.url,
+    url: t.url ?? null,
     duration_minutes: t.durationMinutes,
     level,
     instructions: t.instructions,

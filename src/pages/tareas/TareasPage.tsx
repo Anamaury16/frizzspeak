@@ -10,9 +10,11 @@ import {
   ClipboardList,
   Search,
   Clock,
+  BookOpen,
 } from 'lucide-react'
 import type { Task, TaskType, CEFRLevel } from '../../types'
-import { getTasks, markTaskDone, MIN_ANSWER_WORDS, referenceFor } from '../../services/tasks'
+import { getTasks, markTaskDone, MIN_ANSWER_WORDS, referenceFor, readingFor } from '../../services/tasks'
+import AudioPlayer from '../../components/ui/AudioPlayer'
 import { reviewTaskAnswer } from '../../lib/ai/taskReview'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
@@ -26,7 +28,7 @@ const typeConfig: Record<TaskType, { label: string; Icon: React.ComponentType<{ 
   song:    { label: 'Canción',  Icon: Music },
   podcast: { label: 'Podcast',  Icon: Headphones },
   video:   { label: 'Video',    Icon: PlayCircle },
-  article: { label: 'Artículo', Icon: FileText },
+  article: { label: 'Lectura',  Icon: BookOpen },
 }
 
 const levelColors: Record<CEFRLevel, string> = {
@@ -70,6 +72,7 @@ function PendingTaskCard({
   const [notes, setNotes] = useState(task.userNotes ?? '')
   const [submitting, setSubmitting] = useState(false)
   const { Icon } = typeConfig[task.type]
+  const reading = readingFor(task.title)
 
   const words = notes.trim().split(/\s+/).filter(Boolean).length
   const handleMark = async () => {
@@ -98,7 +101,7 @@ function PendingTaskCard({
             </span>
           </div>
           <h3 className="font-heading font-bold text-night text-base leading-snug">
-            {task.type === 'song' ? '🎵 ' : task.type === 'article' ? '📰 ' : ''}{task.title}
+            {task.type === 'song' ? '🎵 ' : task.type === 'article' ? '📖 ' : ''}{task.title}
           </h3>
           {(task.artist || task.platform || task.durationMinutes) && (
             <p className="text-night/40 text-sm mt-0.5">
@@ -153,6 +156,21 @@ function PendingTaskCard({
           {task.type === 'song' ? 'Escuchar en' : task.type === 'article' ? 'Leer en' : 'Abrir en'} {task.platform}
           <ExternalLink className="w-3.5 h-3.5" />
         </a>
+      )}
+
+      {reading && (
+        <div className="border border-ice rounded-xl overflow-hidden">
+          <div className="flex items-center justify-between gap-3 flex-wrap bg-ice/60 px-4 py-2.5">
+            <p className="text-xs font-semibold text-glacier uppercase tracking-wide">{reading.genre}</p>
+            <AudioPlayer text={reading.text} label="Escuchar" compact />
+          </div>
+          <div className="px-5 py-4 max-h-[28rem] overflow-y-auto">
+            <h4 className="font-heading font-bold text-night text-lg mb-3">{reading.title}</h4>
+            <p className={`text-night/80 leading-relaxed whitespace-pre-line ${reading.genre === 'Poema' ? 'italic' : ''} ${task.level === 'A1' || task.level === 'A2' ? 'text-base' : 'text-[15px]'}`}>
+              {reading.text}
+            </p>
+          </div>
+        </div>
       )}
 
       <div className="bg-glacier/5 border border-glacier/20 rounded-xl px-4 py-3">

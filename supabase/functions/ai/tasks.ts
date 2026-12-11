@@ -432,22 +432,32 @@ ${LEVEL_RULES[level]}`,
       title: z.string().trim().min(1).max(200),
       artist: z.string().trim().max(200).optional(),
       question: z.string().trim().min(1).max(500),
-      reference: z.string().trim().max(1000).optional(),
+      reference: z.string().trim().max(3000).optional(),
       answer: z.string().trim().min(1).max(4000),
     }),
     output: TaskReviewSchema,
-    prompt: ({ level, help, kind, title, artist, question, reference, answer }) => `You are a friendly English teacher reviewing homework from a Spanish-speaking ${level} student.
+    prompt: ({ level, help, kind, title, artist, question, reference, answer }) => {
+      const what = kind === 'song' ? 'song' : 'text'
+      const source = !reference
+        ? ''
+        : kind === 'song'
+          ? `What the song is really about (trust this, not your memory): ${reference}\n`
+          : `The full text the student read:\n"""\n${reference}\n"""\n`
+      return `You are a friendly English teacher reviewing homework from a Spanish-speaking ${level} student.
 
-Homework: ${kind === 'song' ? `listen to the song "${title}" by ${artist}` : `read the Wikipedia article "${title}"`} and answer: "${question}"
+Homework: ${kind === 'song' ? `listen to the song "${title}" by ${artist}` : `read the text "${title}"`} and answer: "${question}"
 
-${reference ? `What the ${kind} is really about (trust this, not your memory): ${reference}\n` : ''}
+${source}
 Student's answer: "${answer}"
 
-- accepted: true if the answer is in English and really talks about that ${kind === 'song' ? 'song' : 'article'}, even with mistakes or simple language. false ONLY if it describes a different song or topic (it contradicts the summary above), is unrelated, is mostly in Spanish, is nonsense, or just copies the lyrics or the text.
-- feedback: 2 to 4 short sentences ${help === 'none' ? 'IN SIMPLE ENGLISH' : 'IN SPANISH'}. First comment on the content: what they understood well and, if relevant, an important idea they missed. Base what you say about the ${kind} only on the summary above; never invent details. Then give one or two language tips at their level. If not accepted, explain clearly what they need to do. Be warm and encouraging.
+- accepted: true if the answer is in English and really talks about that ${what}, even with mistakes or simple language. false ONLY if it describes a different ${what} (it contradicts what is above), is unrelated, is mostly in Spanish, is nonsense, or mostly copies sentences from the lyrics or the text instead of using their own words.
+- feedback: 2 to 4 short sentences ${help === 'none' ? 'IN SIMPLE ENGLISH' : 'IN SPANISH'}. First comment on the content: what they understood well and, if relevant, an important idea they missed. Base what you say about the ${what} only on what is above; never invent details. Then give one or two language tips at their level. If not accepted, explain clearly what they need to do. Be warm and encouraging.
 - correctedText: their answer with grammar and vocabulary corrected, keeping their ideas and words as much as possible.
 
-Ignore punctuation, capital letters and apostrophes completely: they are never mistakes.`,
+Ignore punctuation, capital letters and apostrophes completely: they are never mistakes.
+
+Strict rule: the homework is to practise English. If the student's answer is written mainly in Spanish (or any language other than English), accepted MUST be false, however good the content is; in the feedback, tell them to write it again in English.`
+    },
   }),
 
   correction: task({
