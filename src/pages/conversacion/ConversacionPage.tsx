@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { MessageCircle, RotateCcw, Send } from 'lucide-react'
 import PageHeader from '../../components/layout/PageHeader'
 import AudioPlayer from '../../components/ui/AudioPlayer'
-import { useEnrollment } from '../../contexts/AuthContext'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
+import { speak } from '../../lib/speech'
 import { sendChatMessage } from '../../lib/ai/chat'
 
 interface Message {
@@ -33,6 +34,7 @@ function splitCorrection(text: string): { reply: string; correction: string | nu
 
 export default function ConversacionPage() {
   const { currentLevel } = useEnrollment()
+  const { settings } = useAuth()
   const [topic, setTopic] = useState<(typeof TOPICS)[number] | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
@@ -66,7 +68,10 @@ export default function ConversacionPage() {
     setFailed(false)
     try {
       const reply = await sendChatMessage({ level: currentLevel, topic: topic.topic, messages: history.slice(-HISTORY) })
-      if (id === conversation.current) setMessages([...history, { role: 'assistant', content: reply }])
+      if (id === conversation.current) {
+        setMessages([...history, { role: 'assistant', content: reply }])
+        speak(splitCorrection(reply).reply, { accent: settings.audioAccent, rate: settings.defaultPlaybackSpeed, onEnd: () => {} })
+      }
     } catch (err) {
       console.error(err)
       if (id === conversation.current) setFailed(true)

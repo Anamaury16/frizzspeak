@@ -25,12 +25,12 @@ export interface Difficulty {
 export const DIFFICULTY: Record<CEFRLevel, Difficulty> = {
   A1: {
     rushSeconds: 90, hangmanLives: 8, hangmanFirstLetter: true, wordleHintAfter: 0,
-    bingoCard: 6, bingoExtra: 2, speechRate: 0.75, sentenceWords: [3, 6], phrasalOptions: 3,
+    bingoCard: 6, bingoExtra: 2, speechRate: 0.9, sentenceWords: [3, 6], phrasalOptions: 3,
     escapeMinutes: 15, bossHits: 4, bossHearts: 4,
   },
   A2: {
     rushSeconds: 75, hangmanLives: 7, hangmanFirstLetter: true, wordleHintAfter: 2,
-    bingoCard: 9, bingoExtra: 2, speechRate: 0.9, sentenceWords: [5, 8], phrasalOptions: 3,
+    bingoCard: 9, bingoExtra: 2, speechRate: 1, sentenceWords: [5, 8], phrasalOptions: 3,
     escapeMinutes: 15, bossHits: 5, bossHearts: 4,
   },
   B1: {
@@ -40,12 +40,12 @@ export const DIFFICULTY: Record<CEFRLevel, Difficulty> = {
   },
   B2: {
     rushSeconds: 50, hangmanLives: 6, hangmanFirstLetter: false, wordleHintAfter: 5,
-    bingoCard: 9, bingoExtra: 4, speechRate: 1.1, sentenceWords: [7, 12], phrasalOptions: 4,
+    bingoCard: 9, bingoExtra: 4, speechRate: 1.05, sentenceWords: [7, 12], phrasalOptions: 4,
     escapeMinutes: 10, bossHits: 6, bossHearts: 3,
   },
   C1: {
     rushSeconds: 45, hangmanLives: 5, hangmanFirstLetter: false, wordleHintAfter: 5,
-    bingoCard: 9, bingoExtra: 5, speechRate: 1.2, sentenceWords: [7, 14], phrasalOptions: 4,
+    bingoCard: 9, bingoExtra: 5, speechRate: 1.1, sentenceWords: [7, 14], phrasalOptions: 4,
     escapeMinutes: 10, bossHits: 7, bossHearts: 3,
   },
 }

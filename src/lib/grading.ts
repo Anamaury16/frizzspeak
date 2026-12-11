@@ -1,7 +1,8 @@
 import type { ExerciseQuestion } from '../types'
 
+/** Se compara sin mayúsculas, puntuación, apóstrofos ni espacios de más: "Don't." = "dont". */
 const normalize = (s: string) =>
-  s.toLowerCase().replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().replace(/[.!?,;]+$/, '')
+  s.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, '').replace(/\s+/g, ' ').trim()
 
 export function isCorrectAnswer(question: { correctAnswer: string }, answer: string | undefined): boolean {
   return !!answer && normalize(answer) === normalize(question.correctAnswer)

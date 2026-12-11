@@ -112,19 +112,22 @@ export async function getModuleProgress(enrollment: Enrollment, moduleId: string
   const module = getModule(moduleId)
   if (!module) return null
 
-  const [mod, days, exams, quizzes] = await Promise.all([
+  const [mod, days, exams, quizzes, tasks] = await Promise.all([
     supabase.from('module_progress').select('*').eq('enrollment_id', enrollment.id).eq('module_id', moduleId).maybeSingle(),
     supabase.from('day_progress').select('*').eq('enrollment_id', enrollment.id).eq('module_id', moduleId),
     supabase.from('exam_attempts').select('*').eq('enrollment_id', enrollment.id).eq('module_id', moduleId).order('completed_at'),
     supabase.from('quiz_attempts').select('*').eq('enrollment_id', enrollment.id).in('day_id', module.days.map(d => d.id)).order('completed_at'),
+    supabase.from('tasks').select('*', { count: 'exact', head: true }).eq('enrollment_id', enrollment.id).eq('status', 'pending'),
   ])
-  for (const r of [mod, days, exams, quizzes]) check(r.error)
+  for (const r of [mod, days, exams, quizzes, tasks]) check(r.error)
+  const pendingTasks = tasks.count ?? 0
 
   const rows = new Map((days.data ?? []).map(d => [d.day_id as string, d]))
   const statuses = deriveDayStatuses(
     module,
     enrollment.currentLevel,
     Object.fromEntries([...rows].map(([id, d]) => [id, d.status as ContentStatus])),
+    pendingTasks,
   )
 
   const dayProgress: Record<string, DayProgress> = {}
@@ -157,6 +160,7 @@ export async function getModuleProgress(enrollment: Enrollment, moduleId: string
     status: (mod.data?.status as ContentStatus | undefined) ?? (isOpen ? 'available' : 'locked'),
     dayProgress,
     examAttempts: (exams.data ?? []).map(mapExamAttempt),
+    pendingTasks,
     unlockedAt: mod.data?.unlocked_at ?? undefined,
     completedAt: mod.data?.completed_at ?? undefined,
   }
@@ -168,6 +172,10 @@ export function examRequirements(progress: ModuleProgress): { label: string; met
   const done = days.filter(d => d.status === 'completed').length
   return [
     { label: `${days.length} días completados (llevas ${done})`, met: days.length > 0 && done === days.length },
+    {
+      label: progress.pendingTasks === 0 ? 'Tareas al día' : `Tareas al día (te ${progress.pendingTasks === 1 ? 'falta 1' : `faltan ${progress.pendingTasks}`})`,
+      met: progress.pendingTasks === 0,
+    },
   ]
 }
 
@@ -363,4 +371,14 @@ export async function getStudySessions(enrollmentId: string, days: number): Prom
   check(error)
   const minutes = new Map((data ?? []).map(s => [s.date as string, s.minutes as number]))
   return dates.map(date => ({ date, minutes: minutes.get(date) ?? 0 }))
+}
+
+/** El día no se puede empezar solo porque hay tareas pendientes. */
+export function blockedByTasks(progress: ModuleProgress | null, dayId: string): boolean {
+  if (!progress || progress.pendingTasks === 0) return false
+  const day = progress.dayProgress[dayId]
+  if (day?.status !== 'locked') return false
+  const ids = Object.keys(progress.dayProgress)
+  const previous = progress.dayProgress[ids[ids.indexOf(dayId) - 1]]
+  return !previous || previous.status === 'completed'
 }

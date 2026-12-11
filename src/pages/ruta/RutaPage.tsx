@@ -483,6 +483,22 @@ export default function RutaPage() {
         </p>
       )}
 
+      {!loading && (progressMap[currentModule.id]?.pendingTasks ?? 0) > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-amber-700">
+            {progressMap[currentModule.id]!.pendingTasks === 1
+              ? 'Tienes una tarea pendiente. Termínala para abrir el siguiente día.'
+              : `Tienes ${progressMap[currentModule.id]!.pendingTasks} tareas pendientes. Termínalas para abrir el siguiente día.`}
+          </p>
+          <button
+            onClick={() => navigate('/tareas')}
+            className="px-4 py-2 rounded-xl bg-amber-500 text-white text-sm font-semibold hover:bg-amber-600 transition-colors"
+          >
+            Ir a mis tareas
+          </button>
+        </div>
+      )}
+
       {/* Ruta tab */}
       {!loading && !failed && activeTab === 'ruta' && (
         <div className="space-y-4">

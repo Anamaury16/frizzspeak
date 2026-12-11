@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Music,
   Headphones,
@@ -11,12 +12,13 @@ import {
   Clock,
 } from 'lucide-react'
 import type { Task, TaskType, CEFRLevel } from '../../types'
-import { getTasks, markTaskDone } from '../../services/tasks'
+import { getTasks, markTaskDone, MIN_TASK_WORDS } from '../../services/tasks'
+import { correctGrammar } from '../../lib/ai/grammar'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
 import { useToast } from '../../contexts/ToastContext'
 import PageHeader from '../../components/layout/PageHeader'
-import { useEnrollment } from '../../contexts/AuthContext'
+import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -51,26 +53,34 @@ function formatDuration(minutes: number): string {
 
 function PendingTaskCard({
   task,
+  highlighted,
   onDone,
 }: {
   task: Task
-  onDone: (taskId: string, notes: string) => Promise<void>
+  highlighted: boolean
+  onDone: (task: Task, notes: string) => Promise<void>
 }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (highlighted) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [highlighted])
+
   const [notes, setNotes] = useState(task.userNotes ?? '')
   const [submitting, setSubmitting] = useState(false)
   const { Icon } = typeConfig[task.type]
 
+  const words = notes.trim().split(/\s+/).filter(Boolean).length
   const handleMark = async () => {
     setSubmitting(true)
     try {
-      await onDone(task.id, notes)
+      await onDone(task, notes.trim())
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="bg-white rounded-2xl p-5 space-y-4">
+    <div ref={ref} className={`bg-white rounded-2xl p-5 space-y-4 ${highlighted ? 'ring-2 ring-glacier' : ''}`}>
       {/* Header */}
       <div className="flex items-start gap-3">
         <div className="flex items-center justify-center w-11 h-11 rounded-xl bg-ice text-glacier shrink-0">
@@ -125,7 +135,7 @@ function PendingTaskCard({
       {/* Review note */}
       <div className="flex items-center gap-2 bg-amber-50 rounded-xl px-3.5 py-2.5">
         <Clock className="w-4 h-4 text-[#F59E0B] shrink-0" />
-        <p className="text-amber-700 text-xs">Te la recordaremos al empezar tu próxima clase</p>
+        <p className="text-amber-700 text-xs">Complétala para abrir tu siguiente día</p>
       </div>
 
       {/* External link */}
@@ -158,15 +168,19 @@ function PendingTaskCard({
         />
       </div>
 
+      <p className={`text-xs ${words >= MIN_TASK_WORDS ? 'text-green-600' : 'text-night/50'}`}>
+        {words} de {MIN_TASK_WORDS} palabras como mínimo
+      </p>
+
       {/* Mark done */}
       <button
         onClick={handleMark}
-        disabled={submitting}
+        disabled={submitting || words < MIN_TASK_WORDS}
         className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-white text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-glacier/50"
         style={{ background: 'linear-gradient(135deg,#1E88FF,#22D3EE)' }}
       >
         <CheckCircle2 className="w-4 h-4" />
-        {submitting ? 'Guardando...' : 'Marcar como hecha'}
+        {submitting ? 'Revisando…' : 'Marcar como hecha'}
       </button>
     </div>
   )
@@ -212,7 +226,7 @@ function CompletedTaskCard({ task }: { task: Task }) {
       {task.verificationResult && (
         <div className="bg-green-50 rounded-xl px-4 py-3">
           <p className="text-xs font-semibold text-[#22C55E] uppercase tracking-wide mb-1.5">Resultado</p>
-          <p className="text-green-700 text-sm leading-relaxed">{task.verificationResult}</p>
+          <p className="text-green-700 text-sm leading-relaxed whitespace-pre-line">{task.verificationResult}</p>
         </div>
       )}
     </div>
@@ -223,7 +237,11 @@ function CompletedTaskCard({ task }: { task: Task }) {
 
 export default function TareasPage() {
   const { showToast } = useToast()
-  const { id: enrollmentId } = useEnrollment()
+  const { id: enrollmentId, currentLevel } = useEnrollment()
+  const { settings } = useAuth()
+  const [params] = useSearchParams()
+  const highlighted = params.get('tarea')
+  const fromClass = params.has('tarea') || params.has('clase')
   const [tab, setTab] = useState<'pending' | 'completed'>('pending')
 
   const [pending, setPending] = useState<Task[]>([])
@@ -246,36 +264,39 @@ export default function TareasPage() {
       .finally(() => setLoading(false))
   }, [enrollmentId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleMarkDone = async (taskId: string, notes: string) => {
+  const handleMarkDone = async (task: Task, notes: string) => {
+    // Comentario de la IA sobre lo que escribió; si no responde, la tarea igual cuenta.
+    const feedback = await correctGrammar(notes, currentLevel, settings.spanishHelpLevel)
+      .then(c => [c.overallFeedback, !c.isCorrect && c.correctedText ? `Versión corregida: ${c.correctedText}` : '']
+        .filter(Boolean).join('\n\n'))
+      .catch(() => '¡Buen trabajo! Tu tarea quedó registrada.')
+    let done: Task
     try {
-      await markTaskDone(taskId, notes)
+      done = await markTaskDone(task, notes, feedback)
     } catch (err) {
       console.error(err)
       showToast('No pudimos guardar la tarea. Inténtalo de nuevo.', 'error')
       return
     }
-    // Move task from pending to completed in local state
-    setPending(prev => {
-      const task = prev.find(t => t.id === taskId)
-      if (task) {
-        const updated: Task = {
-          ...task,
-          status: 'completed',
-          completedAt: new Date().toISOString(),
-          userNotes: notes,
-          verificationResult: '¡Buen trabajo! Tu compromiso ha sido registrado. Sigue practicando.',
-        }
-        setCompleted(c => [updated, ...c])
-      }
-      return prev.filter(t => t.id !== taskId)
-    })
-    showToast('¡Tarea completada!', 'success')
+    const remaining = pending.filter(t => t.id !== task.id)
+    setPending(remaining)
+    setCompleted(c => [done, ...c])
+    showToast(remaining.length === 0 ? '¡Tareas al día! Ya puedes seguir con tu ruta.' : '¡Tarea completada!', 'success')
   }
 
   return (
     <>
     <PageHeader title="Mis tareas" />
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 pb-24">
+
+      {!loading && pending.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6 text-sm text-amber-700">
+          {fromClass && <strong className="block mb-1">¡Clase terminada! </strong>}
+          {pending.length === 1
+            ? 'Termina esta tarea para desbloquear tu siguiente día.'
+            : `Tienes ${pending.length} tareas pendientes. Termínalas para desbloquear tu siguiente día.`}
+        </div>
+      )}
 
       {/* ── Tabs ── */}
       <div className="flex gap-1 bg-ice rounded-xl p-1 mb-6 w-fit">
@@ -327,7 +348,7 @@ export default function TareasPage() {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {pending.map(task => (
-              <PendingTaskCard key={task.id} task={task} onDone={handleMarkDone} />
+              <PendingTaskCard key={task.id} task={task} highlighted={task.id === highlighted} onDone={handleMarkDone} />
             ))}
           </div>
         )

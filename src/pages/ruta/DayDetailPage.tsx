@@ -13,7 +13,7 @@ import {
 import type { Day, ContentStatus, ModuleProgress } from '../../types'
 import { getDay } from '../../services/curriculum'
 import { WORDS_PER_BLOCK } from '../../lib/ai/blockContent'
-import { getModuleProgress } from '../../services/progress'
+import { blockedByTasks, getModuleProgress } from '../../services/progress'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
 import PageHeader from '../../components/layout/PageHeader'
@@ -69,12 +69,13 @@ function QuizResultBanner({ progress, dayId }: QuizResultProps) {
 // ─── CTA Button ───────────────────────────────────────────────────────────────
 
 interface CTAButtonProps {
+  tasksPending: boolean
   status: ContentStatus
   modulo: string
   dia: string
 }
 
-function CTAButton({ status, modulo, dia }: CTAButtonProps) {
+function CTAButton({ status, modulo, dia, tasksPending }: CTAButtonProps) {
   const navigate = useNavigate()
   const href = `/clase/${modulo}/${dia}`
 
@@ -82,13 +83,23 @@ function CTAButton({ status, modulo, dia }: CTAButtonProps) {
     return (
       <div className="fixed bottom-0 left-0 right-0 md:static md:mt-6 p-4 md:p-0 bg-snow/90 backdrop-blur-sm md:bg-transparent md:backdrop-blur-none border-t border-night/5 md:border-0">
         <div className="max-w-4xl mx-auto">
-          <button
-            disabled
-            className="w-full py-3.5 rounded-xl bg-night/10 text-night/40 font-semibold text-sm cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            <Lock className="w-4 h-4" />
-            Bloqueado — completa el día anterior primero
-          </button>
+          {tasksPending ? (
+            <button
+              onClick={() => navigate('/tareas')}
+              className="w-full py-3.5 rounded-xl bg-amber-500 text-white font-semibold text-sm hover:bg-amber-600 transition-colors flex items-center justify-center gap-2"
+            >
+              <Lock className="w-4 h-4" />
+              Termina tus tareas para abrir este día
+            </button>
+          ) : (
+            <button
+              disabled
+              className="w-full py-3.5 rounded-xl bg-night/10 text-night/40 font-semibold text-sm cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              <Lock className="w-4 h-4" />
+              Bloqueado — completa el día anterior primero
+            </button>
+          )}
         </div>
       </div>
     )
@@ -273,7 +284,7 @@ export default function DayDetailPage() {
       )}
 
       {/* Sticky CTA */}
-      <CTAButton status={status} modulo={modulo} dia={dia} />
+      <CTAButton status={status} modulo={modulo} dia={dia} tasksPending={blockedByTasks(progress, dayId)} />
     </div>
     </>
   )

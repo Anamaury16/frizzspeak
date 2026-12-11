@@ -32,12 +32,14 @@ export function getModules(enrollment: Enrollment): Module[] {
 /**
  * Estado de cada día. Lo guardado manda; lo demás se deduce: en niveles ya
  * superados todo está abierto, y en el actual se abre el primer día y el que
- * sigue a uno completado.
+ * sigue a uno completado. Con tareas pendientes no se abre ningún día nuevo:
+ * solo se pueden repasar o terminar los ya empezados.
  */
 export function deriveDayStatuses(
   module: Module,
   currentLevel: CEFRLevel,
   saved: Record<string, ContentStatus | undefined>,
+  pendingTasks = 0,
 ): Record<string, ContentStatus> {
   const position = LEVELS.indexOf(module.level) - LEVELS.indexOf(currentLevel)
   const result: Record<string, ContentStatus> = {}
@@ -47,7 +49,7 @@ export function deriveDayStatuses(
     const status = saved[day.id]
     if (position > 0) result[day.id] = 'locked'
     else if (status && status !== 'locked') result[day.id] = status
-    else result[day.id] = position < 0 || previousDone ? 'available' : 'locked'
+    else result[day.id] = (position < 0 || previousDone) && pendingTasks === 0 ? 'available' : 'locked'
     previousDone = result[day.id] === 'completed'
   }
   return result

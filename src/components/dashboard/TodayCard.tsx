@@ -15,6 +15,7 @@ export default function TodayCard({ level, day, progress }: TodayCardProps) {
   const saved = day ? progress.dayProgress[day.id] : null
   const blocksDone = saved?.completedBlocks.length ?? 0
   const pct = day ? Math.round((blocksDone / day.blocks.length) * 100) : 100
+  const tasksFirst = day !== null && saved?.status === 'locked' && progress.pendingTasks > 0
 
   return (
     <div
@@ -36,15 +37,17 @@ export default function TodayCard({ level, day, progress }: TodayCardProps) {
             {day ? day.title : 'Terminaste todos los días'}
           </h2>
           <p className="text-night/50 text-sm mb-6">
-            {day ? day.objectives[0] : `Presenta el examen de ${level} para pasar al siguiente nivel.`}
+            {tasksFirst
+              ? 'Termina tus tareas pendientes para abrir esta clase.'
+              : day ? day.objectives[0] : `Presenta el examen de ${level} para pasar al siguiente nivel.`}
           </p>
           <button
-            onClick={() => navigate(day ? `/clase/${slug}/${day.dayNumber}` : `/examen/${slug}`)}
+            onClick={() => navigate(tasksFirst ? '/tareas' : day ? `/clase/${slug}/${day.dayNumber}` : `/examen/${slug}`)}
             className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl text-white text-sm font-bold
                        shadow-md hover:shadow-lg hover:opacity-95 active:scale-[0.98] transition-all"
             style={{ background: 'linear-gradient(135deg, #1E88FF, #8B5CF6)' }}
           >
-            {!day ? 'Ir al examen' : blocksDone > 0 ? 'Continuar clase' : 'Empezar clase'}
+            {tasksFirst ? 'Primero, tus tareas' : !day ? 'Ir al examen' : blocksDone > 0 ? 'Continuar clase' : 'Empezar clase'}
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>

@@ -2,6 +2,7 @@ import { generateObject, generateText } from 'ai'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createGroq } from '@ai-sdk/groq'
 import { createClient } from '@supabase/supabase-js'
+import { SpeechInputSchema, SpeechQuotaError, synthesize } from './speech.ts'
 import { ChatInputSchema, chatSystemPrompt, tasks, type TaskName } from './tasks.ts'
 
 // Secretos: GEMINI_API_KEY y GROQ_API_KEY (supabase secrets set ...).
@@ -57,6 +58,19 @@ Deno.serve(async (req) => {
   if (typeof name !== 'string') return json({ error: 'Falta la tarea' }, 400)
 
   try {
+    if (name === 'speech') {
+      const input = SpeechInputSchema.safeParse(body?.input)
+      if (!input.success) return json({ error: 'Datos inválidos' }, 400)
+      try {
+        const audio = await synthesize(input.data, AbortSignal.timeout(TIMEOUT_MS))
+        // octet-stream: así supabase-js lo entrega como Blob al navegador.
+        return new Response(audio, { headers: { ...corsHeaders, 'Content-Type': 'application/octet-stream' } })
+      } catch (err) {
+        if (err instanceof SpeechQuotaError) return json({ error: 'Cuota de voz agotada' }, 429)
+        throw err
+      }
+    }
+
     if (name === 'chat') {
       const input = ChatInputSchema.safeParse(body?.input)
       if (!input.success) return json({ error: 'Datos inválidos' }, 400)

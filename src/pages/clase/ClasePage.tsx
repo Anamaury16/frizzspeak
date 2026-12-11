@@ -24,7 +24,7 @@ import { getDueCards, rateCard } from '../../services/flashcards'
 import { describeInterval, nextSchedule } from '../../lib/srs'
 import { getDay } from '../../services/curriculum'
 import {
-  completeDay, getModuleProgress, logStudyMinutes, QUIZ_PASSING_SCORE, saveBlockProgress, saveQuizAttempt,
+  blockedByTasks, completeDay, getModuleProgress, logStudyMinutes, QUIZ_PASSING_SCORE, saveBlockProgress, saveQuizAttempt,
 } from '../../services/progress'
 import { cleanQuestions, isCorrectAnswer, type SimpleQuestion } from '../../lib/grading'
 import { clearLessonCache, readLessonCache, writeLessonCache } from '../../lib/lessonCache'
@@ -1372,7 +1372,7 @@ function EvaluationBlock({
           <div className="bg-glacier/10 rounded-2xl border border-glacier/20 p-4">
             <p className="text-sm font-semibold text-glacier mb-1">Tu compromiso de hoy</p>
             <p className="text-sm text-night/70 leading-relaxed">
-              Al terminar te dejaremos una tarea corta en Mis tareas, con palabras de esta clase.
+              Al terminar irás a tu tarea del día. Complétala para desbloquear la siguiente clase.
             </p>
           </div>
         )}
@@ -1591,8 +1591,13 @@ export default function ClasePage() {
         if (cancelled) return
         const saved = progress?.dayProgress[dayId]
         if (!saved || saved.status === 'locked') {
-          showToast('Completa el día anterior para abrir esta clase', 'info')
-          navigate('/ruta', { replace: true })
+          if (blockedByTasks(progress, dayId)) {
+            showToast('Termina tus tareas pendientes para abrir esta clase', 'info')
+            navigate('/tareas', { replace: true })
+          } else {
+            showToast('Completa el día anterior para abrir esta clase', 'info')
+            navigate('/ruta', { replace: true })
+          }
           return
         }
         // Un día ya completado se repite desde cero.
@@ -1686,7 +1691,11 @@ export default function ClasePage() {
       if (xp > 0) await assignDayTask(enrollment.id, day, level, dayWords.map(w => w.word)).catch(console.error)
       await refreshEnrollment()
       showToast(xp > 0 ? `¡Día completado! +${xp} XP` : '¡Día repasado!', 'success')
-      navigate('/ruta')
+      // Con una tarea pendiente se abre esa; con varias, la lista.
+      const pending = await getTasks(enrollment.id, 'pending').catch(() => [])
+      if (pending.length === 1) navigate(`/tareas?tarea=${pending[0].id}`)
+      else if (pending.length > 1) navigate('/tareas?clase=1')
+      else navigate('/ruta')
     } catch (err) {
       console.error(err)
       showToast('No pudimos guardar el día. Inténtalo de nuevo.', 'error')

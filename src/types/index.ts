@@ -335,6 +335,8 @@ export interface ModuleProgress {
   status: ContentStatus
   dayProgress: Record<string, DayProgress>
   examAttempts: ExamAttempt[]
+  /** Tareas sin terminar: mientras haya, no se abre un día nuevo. */
+  pendingTasks: number
   unlockedAt?: string
   completedAt?: string
 }

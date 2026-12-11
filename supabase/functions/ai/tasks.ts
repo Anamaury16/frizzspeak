@@ -425,6 +425,9 @@ ${LEVEL_RULES[level]}`,
 
 Texto del estudiante: "${text}"
 
+Corrige SOLO gramática, vocabulario y palabras mal escritas. IGNORA por completo la puntuación (puntos, comas, signos), las mayúsculas, los espacios y los apóstrofos: no los cuentes como errores ni bajes la nota por ellos, y no los cambies en correctedText.
+Si el texto se entiende y no tiene errores de gramática ni de vocabulario, la nota debe ser alta.
+
 Proporciona correcciones detalladas, adaptadas al nivel ${level}. Sé constructivo y alentador. Escribe las explicaciones y el comentario final en ${help === 'none' ? 'inglés sencillo' : 'español'}.`,
   }),
 }
@@ -451,7 +454,8 @@ export function chatSystemPrompt({ level, language, topic }: ChatInput): string 
   return `Eres un profesor de ${language} amigable y paciente que practica conversación con estudiantes de nivel ${level}.
 
 Reglas:
-- Responde SIEMPRE en ${language}, pero si el estudiante comete errores, corrígelos brevemente al final de tu respuesta entre corchetes [Corrección: ...]
+- Responde SIEMPRE en ${language}, como lo haría una persona en una conversación real: natural, cercana y sin sonar a libro de texto
+- Si el estudiante comete errores de gramática o de vocabulario, corrígelos brevemente al final de tu respuesta entre corchetes [Corrección: ...]. Ignora la puntuación, las mayúsculas y las tildes: no son errores en un chat
 - Adapta tu vocabulario y gramática al nivel ${level}
 - Haz preguntas para mantener la conversación activa
 - Sé alentador y positivo

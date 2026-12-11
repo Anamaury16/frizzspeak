@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Play, Pause, Repeat } from 'lucide-react'
+import { Loader2, Play, Pause, Repeat } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { speak, speechSupported } from '../../lib/speech'
 import type { AudioAccent, PlaybackSpeed } from '../../types'
@@ -19,6 +19,7 @@ const SPEEDS: PlaybackSpeed[] = [0.75, 1, 1.25]
 export default function AudioPlayer({ text, label, compact = false, accent, rate }: AudioPlayerProps) {
   const { settings } = useAuth()
   const [playing, setPlaying] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [speed, setSpeed] = useState<number>(rate ?? settings.defaultPlaybackSpeed)
   const [repeat, setRepeat] = useState(false)
   const stopRef = useRef<(() => void) | null>(null)
@@ -33,7 +34,9 @@ export default function AudioPlayer({ text, label, compact = false, accent, rate
     const stop = speak(text, {
       accent: accent ?? settings.audioAccent,
       rate: atSpeed,
+      onStart: () => setLoading(false),
       onEnd: () => {
+        setLoading(false)
         if (!stopped && repeatRef.current && stopRef.current) play(atSpeed)
         else setPlaying(false)
       },
@@ -44,6 +47,7 @@ export default function AudioPlayer({ text, label, compact = false, accent, rate
       stop()
     }
     setPlaying(true)
+    setLoading(true)
   }
 
   function toggle() {
@@ -67,11 +71,11 @@ export default function AudioPlayer({ text, label, compact = false, accent, rate
         type="button"
         onClick={e => { e.stopPropagation(); toggle() }}
         className="inline-flex items-center gap-2 px-3 py-1.5 bg-ice text-glacier rounded-xl text-sm font-medium hover:bg-glacier/10 transition-colors"
-        aria-label={`${playing ? 'Detener' : 'Escuchar'}${label ? ` (${label})` : ''}`}
+        aria-label={`${loading ? 'Preparando audio' : playing ? 'Detener' : 'Escuchar'}${label ? ` (${label})` : ''}`}
       >
-        {playing
-          ? <Pause className="w-4 h-4" />
-          : <Play  className="w-4 h-4" />}
+        {loading
+          ? <Loader2 className="w-4 h-4 animate-spin" />
+          : playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
         {label && <span>{label}</span>}
       </button>
     )
@@ -88,11 +92,11 @@ export default function AudioPlayer({ text, label, compact = false, accent, rate
           type="button"
           onClick={toggle}
           className="flex items-center justify-center w-10 h-10 rounded-full bg-glacier text-white hover:bg-glacier/90 transition-colors shrink-0"
-          aria-label={playing ? 'Detener' : 'Escuchar'}
+          aria-label={loading ? 'Preparando audio' : playing ? 'Detener' : 'Escuchar'}
         >
-          {playing
-            ? <Pause className="w-5 h-5" />
-            : <Play  className="w-5 h-5 ml-0.5" />}
+          {loading
+            ? <Loader2 className="w-5 h-5 animate-spin" />
+            : playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
         </button>
 
         {/* Speed selector */}

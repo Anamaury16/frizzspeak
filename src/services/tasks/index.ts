@@ -43,16 +43,18 @@ export async function getTask(taskId: string): Promise<Task | null> {
   return data ? mapTask(data) : null
 }
 
-export async function markTaskDone(taskId: string, notes: string): Promise<Task> {
+export const MIN_TASK_WORDS = 8
+
+export async function markTaskDone(task: Task, notes: string, feedback: string): Promise<Task> {
   const { data, error } = await supabase
     .from('tasks')
     .update({
       status: 'completed',
       completed_at: new Date().toISOString(),
       user_notes: notes,
-      verification_result: '¡Buen trabajo! Tu compromiso ha sido registrado. Sigue practicando.',
+      verification_result: feedback,
     })
-    .eq('id', taskId)
+    .eq('id', task.id)
     .select()
     .single()
 
