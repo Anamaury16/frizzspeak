@@ -70,6 +70,13 @@ export async function getWord(enrollmentId: string, wordId: string): Promise<Lea
 }
 
 /** Guarda palabras y las agrega al repaso. Las que ya estaban conservan su avance. */
+/** Ids de las palabras que el estudiante ya tiene guardadas. */
+export async function getSavedWordIds(enrollmentId: string): Promise<Set<string>> {
+  const { data, error } = await supabase.from('word_status_records').select('word_id').eq('enrollment_id', enrollmentId)
+  if (error) throw new Error(error.message)
+  return new Set((data ?? []).map(r => r.word_id as string))
+}
+
 export async function saveWords(enrollmentId: string, words: Word[]): Promise<void> {
   const unique = [...new Map(words.map(w => [w.id, w])).values()]
   if (unique.length === 0) return

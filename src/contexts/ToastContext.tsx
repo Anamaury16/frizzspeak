@@ -29,7 +29,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((message: string, type: Toast['type'] = 'success') => {
     const id = crypto.randomUUID()
-    setToasts(prev => [...prev, { id, message, type }])
+    // Si ese mismo aviso ya está en pantalla, no se repite.
+    setToasts(prev => (prev.some(t => t.message === message && t.type === type) ? prev : [...prev, { id, message, type }]))
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id))
     }, 3000)

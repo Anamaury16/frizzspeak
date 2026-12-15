@@ -19,7 +19,7 @@ import { useToast } from '../../contexts/ToastContext'
 import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 import { assignDayTask, getTasks } from '../../services/tasks'
 import Translation from '../../components/ui/Translation'
-import { saveWords, wordIdFor } from '../../services/words'
+import { getSavedWordIds, saveWords, wordIdFor } from '../../services/words'
 import { getDueCards, rateCard } from '../../services/flashcards'
 import { describeInterval, nextSchedule } from '../../lib/srs'
 import { getDay } from '../../services/curriculum'
@@ -124,14 +124,41 @@ function BlockStepBar({
   )
 }
 
+// ─── Botón de guardar palabra ─────────────────────────────────────────────────
+
+function SaveWordButton({ saved, onSave, full = false }: { saved: boolean; onSave: () => void; full?: boolean }) {
+  const size = full ? 'w-4 h-4' : 'w-3.5 h-3.5'
+  return (
+    <button
+      onClick={e => { e.stopPropagation(); if (!saved) onSave() }}
+      disabled={saved}
+      aria-pressed={saved}
+      className={`flex items-center justify-center gap-1.5 font-semibold rounded-xl transition-colors disabled:cursor-default ${
+        full ? 'w-full py-2.5 text-sm' : 'mt-1 self-start text-xs px-3 py-1.5'
+      } ${
+        saved
+          ? 'bg-amber-50 text-amber-600 border border-amber-200'
+          : full
+            ? 'bg-glacier text-white hover:bg-glacier/90'
+            : 'text-glacier border border-glacier/30 hover:bg-glacier/10'
+      }`}
+    >
+      <Star className={`${size} ${saved ? 'fill-amber-400 text-amber-500' : ''}`} />
+      {saved ? 'Guardada' : 'Guardar palabra'}
+    </button>
+  )
+}
+
 // ─── Word Panel ───────────────────────────────────────────────────────────────
 
 function WordPanel({
   word,
+  saved,
   onClose,
   onSave,
 }: {
   word: Word
+  saved: boolean
   onClose: () => void
   onSave: (w: Word) => void
 }) {
@@ -188,13 +215,7 @@ function WordPanel({
           )}
         </div>
         <div className="p-4 border-t border-ice">
-          <button
-            onClick={() => onSave(word)}
-            className="w-full py-2.5 rounded-xl bg-glacier text-white font-semibold text-sm hover:bg-glacier/90 transition-colors flex items-center justify-center gap-2"
-          >
-            <Star className="w-4 h-4" />
-            Guardar palabra
-          </button>
+          <SaveWordButton saved={saved} onSave={() => onSave(word)} full />
         </div>
       </div>
     </>
@@ -507,11 +528,13 @@ function VocabularyBlock({
   words,
   onComplete,
   onSaveWord,
+  savedIds,
   onWordClick,
 }: {
   words: Word[]
   onComplete: () => void
   onSaveWord: (w: Word) => void
+  savedIds: Set<string>
   onWordClick: (w: Word) => void
 }) {
   const [viewed, setViewed] = useState<Set<string>>(new Set())
@@ -586,13 +609,7 @@ function VocabularyBlock({
                 </div>
               )}
 
-              <button
-                onClick={(e) => { e.stopPropagation(); onSaveWord(w) }}
-                className="mt-1 self-start flex items-center gap-1.5 text-xs text-glacier font-semibold px-3 py-1.5 rounded-xl border border-glacier/30 hover:bg-glacier/10 transition-colors"
-              >
-                <Star className="w-3.5 h-3.5" />
-                Guardar palabra
-              </button>
+              <SaveWordButton saved={savedIds.has(w.id)} onSave={() => onSaveWord(w)} />
             </div>
           ))}
         </div>
@@ -1599,6 +1616,13 @@ export default function ClasePage() {
   const [showExitModal, setShowExitModal] = useState(false)
   const [paused, setPaused] = useState(false)
   const [selectedWord, setSelectedWord] = useState<Word | null>(null)
+  const [savedWordIds, setSavedWordIds] = useState<Set<string>>(new Set())
+
+  useEffect(() => {
+    getSavedWordIds(enrollment.id)
+      .then(ids => setSavedWordIds(prev => new Set([...ids, ...prev])))
+      .catch(console.error)
+  }, [enrollment.id])
 
   // Contenido generado por IA: índice del bloque → contenido
   const [aiContent, setAiContent] = useState<Map<number, Partial<MockBlock>>>(new Map())
@@ -1779,18 +1803,26 @@ export default function ClasePage() {
   }
 
   async function handleSaveWord(word: Word) {
-    setSelectedWord(null)
+    // Una palabra se guarda una sola vez: la estrella cambia y no se repite el aviso.
+    if (savedWordIds.has(word.id)) return
+    setSavedWordIds(prev => new Set(prev).add(word.id))
     try {
       await saveWords(enrollment.id, [word])
       showToast(`Palabra guardada: "${word.word}"`, 'success')
     } catch (err) {
       console.error(err)
+      setSavedWordIds(prev => {
+        const next = new Set(prev)
+        next.delete(word.id)
+        return next
+      })
       showToast('No pudimos guardar la palabra', 'error')
     }
   }
 
   /** Las palabras de la clase pasan al repaso al terminar el bloque. */
   function handleVocabularyComplete(words: Word[]) {
+    setSavedWordIds(prev => new Set([...prev, ...words.map(w => w.id)]))
     saveWords(enrollment.id, words).catch(err => {
       console.error(err)
       showToast('No pudimos agregar las palabras a tu repaso', 'error')
@@ -1963,6 +1995,7 @@ export default function ClasePage() {
                   words={currentBlock.words ?? []}
                   onComplete={() => handleVocabularyComplete(currentBlock.words ?? [])}
                   onSaveWord={word => void handleSaveWord(word)}
+                  savedIds={savedWordIds}
                   onWordClick={handleWordClickDirect}
                 />
               )}
@@ -2030,6 +2063,7 @@ export default function ClasePage() {
         <WordPanel
           word={selectedWord}
           onClose={() => setSelectedWord(null)}
+          saved={savedWordIds.has(selectedWord.id)}
           onSave={word => void handleSaveWord(word)}
         />
       )}
