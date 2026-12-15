@@ -5,7 +5,7 @@ import {
   Headphones, NotebookPen, TrendingUp, Award,
   MessageCircle, Settings, LogOut,
   ChevronLeft, ChevronRight,
-  ChevronDown, Check,
+  ChevronDown, Check, History,
 } from 'lucide-react'
 import AppBrand from '../ui/AppBrand'
 import Avatar from '../ui/Avatar'
@@ -37,6 +37,7 @@ const workItems: NavItem[] = [
 ]
 
 const progressItems: NavItem[] = [
+  { to: '/historial',    label: 'Historial',    icon: History },
   { to: '/progreso',     label: 'Progreso',     icon: TrendingUp },
   { to: '/certificados', label: 'Certificados', icon: Award },
 ]

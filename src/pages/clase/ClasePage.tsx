@@ -23,6 +23,7 @@ import { saveWords, wordIdFor } from '../../services/words'
 import { getDueCards, rateCard } from '../../services/flashcards'
 import { describeInterval, nextSchedule } from '../../lib/srs'
 import { getDay } from '../../services/curriculum'
+import { getLessonRecord, saveLessonContent, saveStudentWork, type StudentWork } from '../../services/lessons'
 import {
   blockedByTasks, completeDay, getModuleProgress, logStudyMinutes, QUIZ_PASSING_SCORE, saveBlockProgress, saveQuizAttempt,
 } from '../../services/progress'
@@ -915,10 +916,12 @@ function PracticeBlock({
 function SimulationBlock({
   block,
   onComplete,
+  onCorrected,
   level = 'A1',
 }: {
   block: MockBlock
   onComplete: () => void
+  onCorrected?: (work: StudentWork) => void
   level?: CEFRLevel
 }) {
   const { settings } = useAuth()
@@ -970,6 +973,7 @@ function SimulationBlock({
       const { correctGrammar } = await import('../../lib/ai/grammar')
       const result = await correctGrammar(studentText, level, settings.spanishHelpLevel)
       setCorrection(result)
+      onCorrected?.({ simulation: { messages, correction: result } })
     } catch {
       onComplete()
     } finally {
@@ -1112,11 +1116,13 @@ function SimulationBlock({
 
 function WritingBlock({
   onComplete,
+  onCorrected,
   writingPrompt,
   writingHints,
   level = 'A1',
 }: {
   onComplete: () => void
+  onCorrected?: (work: StudentWork) => void
   writingPrompt?: string
   writingHints?: string[]
   level?: CEFRLevel
@@ -1137,6 +1143,7 @@ function WritingBlock({
       const { correctGrammar } = await import('../../lib/ai/grammar')
       const result = await correctGrammar(text, level, settings.spanishHelpLevel)
       setCorrection(result)
+      onCorrected?.({ writing: { text, correction: result } })
     } catch {
       // If AI fails, let user continue anyway
       onComplete()
@@ -1587,7 +1594,7 @@ export default function ClasePage() {
     const blocks = getDay(dayId)?.blocks ?? []
 
     getModuleProgress(enrollment, `mod-${modulo}`)
-      .then(progress => {
+      .then(async progress => {
         if (cancelled) return
         const saved = progress?.dayProgress[dayId]
         if (!saved || saved.status === 'locked') {
@@ -1605,7 +1612,14 @@ export default function ClasePage() {
           saved.status === 'completed' ? [] : blocks.flatMap((b, i) => (saved.completedBlocks.includes(b.id) ? [i] : [])),
         )
         const firstPending = blocks.findIndex((_, i) => !done.has(i))
-        setAiContent(readLessonCache<Partial<MockBlock>>(enrollment.id, dayId))
+        // El contenido de la clase: el del navegador o, si no está, el del historial.
+        let content = readLessonCache<Partial<MockBlock>>(enrollment.id, dayId)
+        if (content.size === 0) {
+          const record = await getLessonRecord(enrollment.id, dayId).catch(() => null)
+          if (cancelled) return
+          if (record) content = record.content as Map<number, Partial<MockBlock>>
+        }
+        setAiContent(content)
         setCompletedBlocks(done)
         setCurrentBlockIndex(Math.max(0, firstPending))
         lastTick.current = Date.now()
@@ -1644,6 +1658,8 @@ export default function ClasePage() {
         setAiContent(prev => {
           const next = new Map(prev).set(idx, content)
           writeLessonCache(enrollment.id, dayId, next)
+          // También al historial, para releer la clase cuando quiera.
+          saveLessonContent(enrollment.id, dayId, next).catch(console.error)
           return next
         })
       })
@@ -1701,6 +1717,10 @@ export default function ClasePage() {
       showToast('No pudimos guardar el día. Inténtalo de nuevo.', 'error')
       setFinishing(false)
     }
+  }
+
+  function handleStudentWork(work: StudentWork) {
+    saveStudentWork(enrollment.id, dayId, work).catch(console.error)
   }
 
   function handleQuizResult(answers: QuizAnswer[], score: number) {
@@ -1934,12 +1954,13 @@ export default function ClasePage() {
               )}
 
               {currentBlock.type === 'simulation' && (
-                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} level={level} />
+                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} onCorrected={handleStudentWork} level={level} />
               )}
 
               {currentBlock.type === 'writing' && (
                 <WritingBlock
                   onComplete={handleBlockComplete}
+                  onCorrected={handleStudentWork}
                   writingPrompt={currentBlock.writingPrompt}
                   writingHints={currentBlock.writingHints}
                   level={level}

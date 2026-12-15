@@ -31,6 +31,8 @@ import NotasPage from './pages/notas/NotasPage'
 import NotaDetailPage from './pages/notas/NotaDetailPage'
 
 import ProgresoPage from './pages/progreso/ProgresoPage'
+import HistorialPage from './pages/historial/HistorialPage'
+import HistorialDiaPage from './pages/historial/HistorialDiaPage'
 import CertificadosPage from './pages/certificados/CertificadosPage'
 import AjustesPage from './pages/ajustes/AjustesPage'
 import PlanesPage from './pages/planes/PlanesPage'
@@ -64,6 +66,8 @@ function App() {
                 <Route path="/notas" element={<NotasPage />} />
                 <Route path="/notas/:id" element={<NotaDetailPage />} />
                 <Route path="/progreso" element={<ProgresoPage />} />
+                <Route path="/historial" element={<HistorialPage />} />
+                <Route path="/historial/:dayId" element={<HistorialDiaPage />} />
                 <Route path="/certificados" element={<CertificadosPage />} />
                 <Route path="/ajustes" element={<AjustesPage />} />
                 <Route path="/planes" element={<PlanesPage />} />

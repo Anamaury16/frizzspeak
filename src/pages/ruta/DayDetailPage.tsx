@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
   Lock,
   Clock,
@@ -9,6 +9,7 @@ import {
   ChevronRight,
   RefreshCw,
   AlertTriangle,
+  History,
 } from 'lucide-react'
 import type { Day, ContentStatus, ModuleProgress } from '../../types'
 import { getDay } from '../../services/curriculum'
@@ -257,6 +258,17 @@ export default function DayDetailPage() {
           </div>
         )}
       </div>
+
+      {status !== 'locked' && status !== 'available' && (
+        <Link
+          to={`/historial/${dayId}`}
+          className="mb-4 flex items-center gap-3 bg-white rounded-2xl p-4 border border-night/5 shadow-sm hover:border-glacier/40 transition-colors"
+        >
+          <History className="w-5 h-5 text-glacier" />
+          <span className="flex-1 text-sm font-semibold text-night">Ver lo que vi en esta clase</span>
+          <ChevronRight className="w-4 h-4 text-night/30" />
+        </Link>
+      )}
 
       {/* Quiz result */}
       <div className="mb-4">

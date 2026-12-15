@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate, NavLink } from 'react-router-dom'
 import {
   BookOpen, Gamepad2, Headphones, TrendingUp, Award,
-  MessageCircle, Settings, Map, LogOut, X,
+  MessageCircle, Settings, Map, LogOut, X, History,
 } from 'lucide-react'
 import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 import Avatar from '../ui/Avatar'
@@ -18,6 +18,7 @@ const gridItems = [
   { to: '/conversacion', label: 'Conversación',  icon: MessageCircle },
   { to: '/juegos',       label: 'Juegos',        icon: Gamepad2 },
   { to: '/tareas',       label: 'Tareas',        icon: Headphones },
+  { to: '/historial',    label: 'Historial',     icon: History },
   { to: '/progreso',     label: 'Progreso',      icon: TrendingUp },
   { to: '/certificados', label: 'Certificados',  icon: Award },
   { to: '/ajustes',      label: 'Ajustes',       icon: Settings },
