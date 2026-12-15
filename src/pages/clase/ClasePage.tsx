@@ -23,6 +23,7 @@ import { saveWords, wordIdFor } from '../../services/words'
 import { getDueCards, rateCard } from '../../services/flashcards'
 import { describeInterval, nextSchedule } from '../../lib/srs'
 import { getDay } from '../../services/curriculum'
+import { sendChatMessage } from '../../lib/ai/chat'
 import { getLessonRecord, saveLessonContent, saveStudentWork, type StudentWork } from '../../services/lessons'
 import {
   blockedByTasks, completeDay, getModuleProgress, logStudyMinutes, QUIZ_PASSING_SCORE, saveBlockProgress, saveQuizAttempt,
@@ -77,6 +78,7 @@ interface MockBlock {
   exercises?: ExerciseQuestion[]
   character?: string
   characterRole?: string
+  scenario?: string
   turns?: SimulationTurn[]
   questions?: ExerciseQuestion[]
   words?: Word[]
@@ -918,16 +920,19 @@ function SimulationBlock({
   onComplete,
   onCorrected,
   level = 'A1',
+  topic,
 }: {
   block: MockBlock
   onComplete: () => void
   onCorrected?: (work: StudentWork) => void
   level?: CEFRLevel
+  topic?: string
 }) {
   const { settings } = useAuth()
   // El estudiante responde a cada intervención del personaje.
+  // Las líneas del personaje son una guía: la IA responde a lo que dice el estudiante.
   const lines = (block.turns ?? []).filter(t => t.speaker === 'character' && t.text.trim()).map(t => t.text)
-  const [lineIndex, setLineIndex] = useState(0)
+  const totalTurns = Math.max(1, lines.length)
   const [waiting, setWaiting] = useState(false)
   const [messages, setMessages] = useState<{ speaker: 'character' | 'student'; text: string }[]>([
     { speaker: 'character', text: lines[0] ?? '' },
@@ -942,25 +947,38 @@ function SimulationBlock({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [messages])
 
-  useEffect(() => {
-    if (!waiting) return
-    const timer = setTimeout(() => {
-      setMessages(prev => [...prev, { speaker: 'character', text: lines[lineIndex] }])
-      setWaiting(false)
-    }, 600)
-    return () => clearTimeout(timer)
-  }, [waiting]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  function handleSend() {
-    if (!input.trim() || waiting || finished) return
-    setMessages(prev => [...prev, { speaker: 'student', text: input.trim() }])
+  async function handleSend() {
+    const text = input.trim()
+    if (!text || waiting || finished) return
+    const history = [...messages, { speaker: 'student' as const, text }]
+    setMessages(history)
     setInput('')
-    if (lineIndex + 1 < lines.length) {
-      setLineIndex(lineIndex + 1)
-      setWaiting(true)
-    } else {
-      setFinished(true)
+    const turnsDone = history.filter(m => m.speaker === 'student').length
+    const closing = turnsDone >= totalTurns
+    setWaiting(true)
+    let reply = ''
+    try {
+      reply = await sendChatMessage({
+        level,
+        topic,
+        messages: history.map(m => ({ role: m.speaker === 'character' ? 'assistant' : 'user', content: m.text })),
+        roleplay: {
+          character: block.character ?? 'Alex',
+          characterRole: block.characterRole ?? '',
+          scenario: block.scenario,
+          guide: lines,
+          closing,
+        },
+      })
+      reply = reply.replace(/\[Correcci[oó]n:[^\]]*\]/gi, '').replace(/\s+/g, ' ').trim()
+    } catch (err) {
+      // Sin IA, sigue la conversación preparada.
+      console.error('Simulación sin IA:', err)
+      reply = closing ? '' : lines[turnsDone] ?? ''
     }
+    if (reply) setMessages(prev => [...prev, { speaker: 'character', text: reply }])
+    setWaiting(false)
+    if (closing) setFinished(true)
   }
 
   async function handleShowCorrections() {
@@ -1036,9 +1054,10 @@ function SimulationBlock({
         <div>
           <h3 className="font-heading font-bold text-night text-lg">Simulación</h3>
           <p className="text-sm text-night/50">{block.character} — {block.characterRole}</p>
+          {block.scenario && <p className="text-xs text-night/40 mt-0.5">{block.scenario}</p>}
         </div>
         <span className="text-sm text-night/50 bg-ice px-3 py-1 rounded-full">
-          Turno {Math.min(studentTurnCount + 1, lines.length)} de {lines.length}
+          Turno {Math.min(studentTurnCount + 1, totalTurns)} de {totalTurns}
         </span>
       </div>
 
@@ -1063,6 +1082,9 @@ function SimulationBlock({
             </div>
           </div>
         ))}
+        {waiting && (
+          <p className="text-xs text-night/40 italic pl-10">{block.character ?? 'Tu compañero'} está escribiendo…</p>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
@@ -1525,7 +1547,7 @@ async function generateBlock(
     case 'simulation': {
       const sim = await generateBlockSimulation(day.topic, level)
       assertNotEmpty(sim.turns.filter(t => t.speaker === 'character' && t.text.trim()))
-      return { character: sim.character, characterRole: sim.characterRole, turns: sim.turns }
+      return { character: sim.character, characterRole: sim.characterRole, scenario: sim.scenario, turns: sim.turns }
     }
 
     case 'writing': {
@@ -1954,7 +1976,7 @@ export default function ClasePage() {
               )}
 
               {currentBlock.type === 'simulation' && (
-                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} onCorrected={handleStudentWork} level={level} />
+                <SimulationBlock block={currentBlock} onComplete={handleBlockComplete} onCorrected={handleStudentWork} level={level} topic={day.topic} />
               )}
 
               {currentBlock.type === 'writing' && (

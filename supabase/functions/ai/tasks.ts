@@ -489,11 +489,38 @@ export const ChatInputSchema = z.object({
     role: z.enum(['user', 'assistant']),
     content: z.string().trim().min(1).max(2000),
   })).min(1).max(30),
+  /** Simulación de la clase: el modelo hace de personaje en una escena. */
+  roleplay: z.object({
+    character: z.string().trim().min(1).max(80),
+    characterRole: z.string().trim().max(120),
+    scenario: z.string().trim().max(400).optional(),
+    /** Lo que el personaje debería preguntar o tratar, en orden: es una guía, no un guion. */
+    guide: z.array(z.string().trim().max(300)).max(10),
+    /** true en la última respuesta: cerrar la conversación sin preguntar más. */
+    closing: z.boolean(),
+  }).optional(),
 })
 
 export type ChatInput = z.infer<typeof ChatInputSchema>
 
-export function chatSystemPrompt({ level, language, topic }: ChatInput): string {
+function roleplaySystemPrompt(level: string, topic: string | undefined, r: NonNullable<ChatInput['roleplay']>): string {
+  return `You are ${r.character}${r.characterRole ? `, ${r.characterRole}` : ''}, in a role-play with a Spanish-speaking English student at ${level} level.
+${r.scenario ? `Scene: ${r.scenario}\n` : ''}${topic ? `Lesson topic: ${topic}\n` : ''}
+Points you would like to cover, in this order (a guide, NOT a script; skip any the student already answered):
+${r.guide.map((g, i) => `${i + 1}. ${g}`).join('\n')}
+Use the QUESTIONS from this guide. Any facts about yourself in it (where you are from, your job…) are only background: say them ONLY if the student asks you about that.
+
+How to reply:
+- Stay in character as a real person. Read the student's last message carefully and react to what they actually said.
+- If they asked you something, answer it first, with a short personal detail.
+- If they did not ask anything, do NOT talk about yourself: react to their answer with genuine interest (for example a short comment or follow-up about what they said), then move on.
+- ${r.closing ? 'This is your LAST reply: react to what they said and close the conversation warmly. Do not ask any more questions.' : 'Then ask ONE new question, using the next point of the guide that is still pending.'}
+- Write ONLY in English, never in Spanish, even if the student uses Spanish words.
+- Use vocabulary and grammar suitable for ${level}. 1 to 3 short sentences on a single line. Plain text only, no corrections, no translations, no emojis.`
+}
+
+export function chatSystemPrompt({ level, language, topic, roleplay }: ChatInput): string {
+  if (roleplay) return roleplaySystemPrompt(level, topic, roleplay)
   return `Eres un profesor de ${language} amigable y paciente que practica conversación con estudiantes de nivel ${level}.
 
 Reglas:

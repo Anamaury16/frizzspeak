@@ -16,6 +16,7 @@ export interface LessonBlockContent {
   exercises?: ExerciseQuestion[]
   character?: string
   characterRole?: string
+  scenario?: string
   turns?: { speaker: 'character' | 'student'; text: string }[]
   questions?: ExerciseQuestion[]
   words?: Word[]

@@ -5,6 +5,7 @@ export function sendChatMessage({
   language = 'inglés',
   topic,
   messages,
+  roleplay,
 }: Partial<ChatInput> & Pick<ChatInput, 'messages'>): Promise<string> {
-  return runChat({ level, language, topic, messages })
+  return runChat({ level, language, topic, messages, roleplay })
 }
