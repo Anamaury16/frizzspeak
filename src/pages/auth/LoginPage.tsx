@@ -193,17 +193,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Hint credenciales demo */}
-          <div className="mt-6 p-4 bg-ice rounded-2xl border border-glacier/20">
-            <p className="text-xs font-semibold text-glacier mb-1">Acceso de prueba</p>
-            <p className="text-xs text-night/60">
-              <span className="font-medium">Correo:</span> estudiante@frizzspeak.com
-            </p>
-            <p className="text-xs text-night/60">
-              <span className="font-medium">Contraseña:</span> 123456
-            </p>
-          </div>
-
           <p className="text-center text-xs text-night/30 mt-8">
             FrizzSpeak © {new Date().getFullYear()}
           </p>
