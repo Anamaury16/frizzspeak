@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import AppBrand from '../../components/ui/AppBrand'
 import AudioPlayer from '../../components/ui/AudioPlayer'
 import LevelUpModal from '../../components/ui/LevelUpModal'
@@ -10,8 +10,8 @@ import { speechSupported } from '../../lib/speech'
 import { getModule, nextLevel } from '../../services/curriculum'
 import { examRequirements, getModuleProgress } from '../../services/progress'
 import {
-  createExam, EXAM_MIN_SECTION_SCORE, EXAM_PASSING_SCORE, gradeExam, saveExamResult, summarize,
-  type ExamQuestion, type ExamSectionContent,
+  createExam, EXAM_MIN_SECTION_SCORE, EXAM_PASSING_SCORE, getExamAttempts, gradeExam, saveExamResult, summarize,
+  type ExamAttempt, type ExamQuestion, type ExamSectionContent, type GradedExam,
 } from '../../services/exam'
 import type { ExamSection, ModuleProgress } from '../../types'
 
@@ -175,7 +175,7 @@ export default function ExamenPage() {
   const { modulo = 'a1' } = useParams<{ modulo: string }>()
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const { user, refreshEnrollment } = useAuth()
+  const { user, refreshEnrollment, settings } = useAuth()
   const enrollment = useEnrollment()
 
   const module = getModule(`mod-${modulo}`)
@@ -186,7 +186,10 @@ export default function ExamenPage() {
   const [questionIndex, setQuestionIndex] = useState(0)
   const [reached, setReached] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [scores, setScores] = useState<Record<ExamSection, number> | null>(null)
+  const [graded, setGraded] = useState<GradedExam | null>(null)
+  const [attemptId, setAttemptId] = useState<string | null>(null)
+  const [attempts, setAttempts] = useState<ExamAttempt[]>([])
+  const scores: Record<ExamSection, number> | null = graded?.scores ?? null
   const [deadline, setDeadline] = useState(0)
   const [timeLeft, setTimeLeft] = useState(EXAM_SECONDS)
   const [showExitModal, setShowExitModal] = useState(false)
@@ -203,6 +206,9 @@ export default function ExamenPage() {
         console.error(err)
         if (!cancelled) showToast('No pudimos cargar tu progreso. Revisa tu conexión.', 'error')
       })
+    getExamAttempts(enrollment.id, `mod-${modulo}`)
+      .then(a => { if (!cancelled) setAttempts(a) })
+      .catch(console.error)
     return () => { cancelled = true }
   }, [modulo]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -228,7 +234,8 @@ export default function ExamenPage() {
     try {
       setSections(await createExam(module))
       setAnswers({})
-      setScores(null)
+      setGraded(null)
+      setAttemptId(null)
       setSectionIndex(0)
       setQuestionIndex(0)
       setReached(0)
@@ -247,10 +254,10 @@ export default function ExamenPage() {
     setStatus('grading')
     try {
       // Si ya se calificó y solo falló el guardado, no se vuelve a calificar.
-      const result = scores ?? await gradeExam(sections, answers, level)
-      setScores(result)
-      await saveExamResult(user, enrollment, level, result)
-      const levelUp = summarize(result).passed && next !== null && level === enrollment.currentLevel
+      const result = graded ?? await gradeExam(sections, answers, level, settings.spanishHelpLevel)
+      setGraded(result)
+      setAttemptId(await saveExamResult(user, enrollment, level, result.scores, result.review))
+      const levelUp = summarize(result.scores).passed && next !== null && level === enrollment.currentLevel
       await refreshEnrollment()
       setStatus('results')
       setShowLevelUp(levelUp)
@@ -399,6 +406,29 @@ export default function ExamenPage() {
                   )}
                 </div>
 
+                {attempts.length > 0 && (
+                  <div>
+                    <p className="text-sm font-semibold text-night mb-2">Tus intentos anteriores:</p>
+                    <div className="flex flex-col gap-2">
+                      {attempts.map(a => (
+                        <Link
+                          key={a.id}
+                          to={`/examenes/${a.id}`}
+                          className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-snow hover:bg-ice transition-colors text-sm"
+                        >
+                          <span className="text-night/70">
+                            {new Date(a.completedAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </span>
+                          <span className={`font-semibold ${a.passed ? 'text-green-600' : 'text-red-500'}`}>
+                            {a.total}% · {a.passed ? 'Aprobado' : 'No aprobado'}
+                          </span>
+                          <span className="text-glacier font-semibold">Revisar →</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* CTA */}
                 <button
                   onClick={() => void start()}
@@ -479,6 +509,15 @@ export default function ExamenPage() {
                     ))}
                   </div>
                 </div>
+
+                {attemptId && (
+                  <Link
+                    to={`/examenes/${attemptId}`}
+                    className="flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-glacier text-glacier font-semibold text-sm hover:bg-glacier/5 transition-colors"
+                  >
+                    🔍 Ver mis respuestas y en qué me equivoqué
+                  </Link>
+                )}
 
                 {passed ? (
                   <div className="flex flex-col gap-4">

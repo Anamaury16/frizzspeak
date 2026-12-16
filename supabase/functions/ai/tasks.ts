@@ -192,6 +192,12 @@ const EscapeSchema = z.object({
   })),
 })
 
+const ExamFeedbackSchema = z.object({
+  summary: z.string(),
+  studyTips: z.array(z.string()),
+  items: z.array(z.object({ id: z.string(), explanation: z.string() })),
+})
+
 const TaskReviewSchema = z.object({
   accepted: z.boolean(),
   feedback: z.string(),
@@ -457,6 +463,44 @@ Student's answer: "${answer}"
 Ignore punctuation, capital letters and apostrophes completely: they are never mistakes.
 
 Strict rule: the homework is to practise English. If the student's answer is written mainly in Spanish (or any language other than English), accepted MUST be false, however good the content is; in the feedback, tell them to write it again in English.`
+    },
+  }),
+
+  examFeedback: task({
+    provider: 'gemini',
+    input: z.object({
+      level,
+      help,
+      sectionScores: z.record(z.string(), z.number()),
+      mistakes: z.array(z.object({
+        id: z.string().max(40),
+        section: z.string().max(20),
+        prompt: z.string().max(600),
+        options: z.array(z.string().max(200)).max(6).optional(),
+        studentAnswer: z.string().max(300),
+        correctAnswer: z.string().max(300),
+        /** Fragmento del texto de lectura o escucha, si la pregunta depende de él. */
+        context: z.string().max(1500).optional(),
+      })).max(30),
+      writingFeedback: z.array(z.string().max(500)).max(10),
+    }),
+    output: ExamFeedbackSchema,
+    prompt: ({ level, help, sectionScores, mistakes, writingFeedback }) => {
+      const lang = help === 'none' ? 'simple English' : 'Spanish'
+      return `You are a kind English teacher reviewing the ${level} level exam of a Spanish-speaking student.
+
+Section scores (0-100): ${Object.entries(sectionScores).map(([k, v]) => `${k} ${v}`).join(', ')}
+
+Wrong or blank answers:
+${mistakes.length === 0 ? '(none)' : mistakes.map(m => `- id ${m.id} [${m.section}] ${m.prompt}${m.options ? ` | options: ${m.options.join(' / ')}` : ''} | student: "${m.studentAnswer || '(blank)'}" | correct: "${m.correctAnswer}"${m.context ? `\n  text: ${m.context}` : ''}`).join('\n')}
+
+Comments on their writing and conversation: ${writingFeedback.join(' ') || '(none)'}
+
+Write everything IN ${lang.toUpperCase()}:
+- items: one entry per wrong answer above, same id. explanation: 1 or 2 short sentences saying why the correct answer is right and, if useful, why theirs is wrong (the grammar rule, the meaning of the word, or where the text says it). For true/false, "true" means Verdadero and "false" means Falso. Never invent facts that are not in the question or text.
+- summary: 2 or 3 sentences on how the exam went overall: what they did well and what their main weaknesses were.
+- studyTips: 2 to 4 concrete things to review, based on their actual mistakes.
+Be warm and encouraging.`
     },
   }),
 

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { History, ChevronRight, CheckCircle2, PlayCircle, AlertTriangle } from 'lucide-react'
+import { History, ChevronRight, CheckCircle2, PlayCircle, AlertTriangle, GraduationCap } from 'lucide-react'
 import { getDay } from '../../services/curriculum'
 import { getHistory, type HistoryEntry } from '../../services/lessons'
+import { getExamAttempts, type ExamAttempt } from '../../services/exam'
 import PageHeader from '../../components/layout/PageHeader'
 import SkeletonCard from '../../components/ui/SkeletonCard'
 import EmptyState from '../../components/ui/EmptyState'
@@ -54,6 +55,11 @@ export default function HistorialPage() {
   const { id: enrollmentId } = useEnrollment()
   const { showToast } = useToast()
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
+  const [exams, setExams] = useState<ExamAttempt[]>([])
+
+  useEffect(() => {
+    getExamAttempts(enrollmentId).then(setExams).catch(console.error)
+  }, [enrollmentId])
 
   useEffect(() => {
     getHistory(enrollmentId)
@@ -72,6 +78,31 @@ export default function HistorialPage() {
         <p className="text-sm text-night/55 mb-5">
           Todas las clases que has tomado. Toca una para volver a ver el diálogo, el vocabulario, la gramática y lo que escribiste.
         </p>
+        {exams.length > 0 && (
+          <div className="mb-6">
+            <p className="text-xs font-semibold text-night/45 uppercase tracking-wide mb-2">Exámenes</p>
+            <div className="space-y-2.5">
+              {exams.map(a => (
+                <Link
+                  key={a.id}
+                  to={`/examenes/${a.id}`}
+                  className="flex items-center gap-4 rounded-2xl px-4 py-3.5 border border-transparent bg-night/[0.04] hover:bg-white hover:border-night/10 transition-colors focus:outline-none focus:ring-2 focus:ring-glacier/50"
+                >
+                  <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-night/[0.06] text-night/45">
+                    <GraduationCap className="w-5 h-5" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-night/45 font-medium">{formatDate(a.completedAt)}</p>
+                    <p className="font-heading font-bold text-night/70">Examen final {a.level}</p>
+                  </div>
+                  <p className={`text-sm font-semibold ${a.passed ? 'text-green-600' : 'text-red-500'}`}>{a.total}%</p>
+                  <ChevronRight className="w-4 h-4 text-night/30 shrink-0" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
         {entries === null ? (
           <div className="space-y-3">
             <SkeletonCard lines={2} />

@@ -1,8 +1,8 @@
 import { supabase } from '../../lib/supabase'
-import { generateExamContent } from '../../lib/ai/exam'
-import { correctGrammar } from '../../lib/ai/grammar'
+import { explainExamMistakes, generateExamContent, type ExamFeedback } from '../../lib/ai/exam'
+import { correctGrammar, type GrammarCorrection } from '../../lib/ai/grammar'
 import { cleanQuestions, isCorrectAnswer, type SimpleQuestion } from '../../lib/grading'
-import type { CEFRLevel, Enrollment, ExamSection, Module, User } from '../../types'
+import type { CEFRLevel, Enrollment, ExamSection, Module, SpanishHelpLevel, User } from '../../types'
 import { moduleIdFor, nextLevel } from '../curriculum'
 import { getEnrollmentStats, refreshStats } from '../progress'
 
@@ -55,30 +55,113 @@ export async function createExam(module: Module): Promise<ExamSectionContent[]> 
 
 // ─── Calificar ────────────────────────────────────────────────────────────────
 
+/** Una pregunta del examen con lo que respondió el estudiante. */
+export interface ReviewItem {
+  id: string
+  type: ExamQuestion['type']
+  prompt: string
+  options?: string[]
+  studentAnswer: string
+  /** Solo en preguntas cerradas. */
+  correctAnswer?: string
+  correct?: boolean
+  /** Explicación de la IA cuando la respuesta está mal. */
+  explanation?: string
+}
+
+export interface ReviewSection {
+  id: ExamSection
+  text?: string
+  intro?: string
+  items: ReviewItem[]
+  /** Corrección de lo escrito, en escritura y simulación. */
+  correction?: GrammarCorrection
+}
+
+export interface ExamReview {
+  sections: ReviewSection[]
+  feedback?: Pick<ExamFeedback, 'summary' | 'studyTips'>
+}
+
+export interface GradedExam {
+  scores: Record<ExamSection, number>
+  review: ExamReview
+}
+
 const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
 
-async function gradeOpen(questions: ExamQuestion[], answers: Record<string, string>, level: CEFRLevel): Promise<number> {
+async function gradeOpen(
+  questions: ExamQuestion[],
+  answers: Record<string, string>,
+  level: CEFRLevel,
+  help: SpanishHelpLevel,
+): Promise<{ score: number; correction?: GrammarCorrection }> {
   const open = questions.flatMap(q => (q.type === 'open' ? [q] : []))
   const text = open.map(q => answers[q.id]?.trim() ?? '').filter(Boolean).join('\n')
-  if (!text) return 0
+  if (!text) return { score: 0 }
 
   // Responder a medias baja la nota en proporción a lo que falta.
   const completeness = open.reduce((sum, q) => sum + Math.min(1, countWords(answers[q.id] ?? '') / q.minWords), 0) / open.length
-  const { score } = await correctGrammar(text.slice(0, 5000), level)
-  return Math.round(score * completeness)
+  const correction = await correctGrammar(text.slice(0, 5000), level, help)
+  return { score: Math.round(correction.score * completeness), correction }
 }
 
 export async function gradeExam(
   sections: ExamSectionContent[],
   answers: Record<string, string>,
   level: CEFRLevel,
-): Promise<Record<ExamSection, number>> {
-  const scores = await Promise.all(sections.map(async ({ id, questions }): Promise<[ExamSection, number]> => {
-    if (questions.some(q => q.type === 'open')) return [id, await gradeOpen(questions, answers, level)]
-    const correct = questions.filter(q => q.type !== 'open' && isCorrectAnswer(q, answers[q.id])).length
-    return [id, Math.round((correct / questions.length) * 100)]
+  help: SpanishHelpLevel = 'lots',
+): Promise<GradedExam> {
+  const graded = await Promise.all(sections.map(async (section): Promise<ReviewSection & { score: number }> => {
+    const { id, questions, text, intro } = section
+    const items: ReviewItem[] = questions.map(q => ({
+      id: q.id,
+      type: q.type,
+      prompt: q.prompt,
+      options: q.type === 'multiple_choice' ? q.options : undefined,
+      studentAnswer: answers[q.id]?.trim() ?? '',
+      ...(q.type === 'open' ? {} : { correctAnswer: q.correctAnswer, correct: isCorrectAnswer(q, answers[q.id]) }),
+    }))
+    if (questions.some(q => q.type === 'open')) {
+      const { score, correction } = await gradeOpen(questions, answers, level, help)
+      return { id, text, intro, items, correction, score }
+    }
+    const correct = items.filter(i => i.correct).length
+    return { id, text, intro, items, score: Math.round((correct / questions.length) * 100) }
   }))
-  return Object.fromEntries(scores) as Record<ExamSection, number>
+
+  const scores = Object.fromEntries(graded.map(s => [s.id, s.score])) as Record<ExamSection, number>
+  const reviewSections: ReviewSection[] = graded.map(({ score: _score, ...rest }) => rest)
+  const feedback = await explainMistakes(reviewSections, scores, level, help)
+  return { scores, review: { sections: reviewSections, feedback } }
+}
+
+/** La IA explica cada error y resume qué repasar. Si falla, el examen se guarda igual. */
+async function explainMistakes(
+  sections: ReviewSection[],
+  scores: Record<ExamSection, number>,
+  level: CEFRLevel,
+  help: SpanishHelpLevel,
+): Promise<ExamReview['feedback']> {
+  const mistakes = sections.flatMap(s => s.items.filter(i => i.correct === false).map(i => ({
+    id: i.id,
+    section: s.id,
+    prompt: i.prompt.slice(0, 600),
+    options: i.options?.slice(0, 6).map(o => o.slice(0, 200)),
+    studentAnswer: i.studentAnswer.slice(0, 300),
+    correctAnswer: (i.correctAnswer ?? '').slice(0, 300),
+    context: s.text?.slice(0, 1500),
+  }))).slice(0, 30)
+  const writingFeedback = sections.flatMap(s => (s.correction ? [s.correction.overallFeedback.slice(0, 500)] : []))
+  try {
+    const result = await explainExamMistakes({ level, help, sectionScores: scores, mistakes, writingFeedback })
+    const byId = new Map(result.items.map(i => [i.id, i.explanation]))
+    for (const s of sections) for (const i of s.items) if (i.correct === false) i.explanation = byId.get(i.id)
+    return { summary: result.summary, studyTips: result.studyTips }
+  } catch (err) {
+    console.error('Sin explicaciones del examen:', err)
+    return undefined
+  }
 }
 
 export function summarize(scores: Record<ExamSection, number>): { total: number; passed: boolean } {
@@ -131,7 +214,8 @@ export async function saveExamResult(
   enrollment: Enrollment,
   level: CEFRLevel,
   scores: Record<ExamSection, number>,
-): Promise<void> {
+  review?: ExamReview,
+): Promise<string> {
   const { total, passed } = summarize(scores)
   const moduleId = moduleIdFor(level)
   const now = new Date().toISOString()
@@ -158,7 +242,7 @@ export async function saveExamResult(
     }
   }
 
-  check((await supabase.from('exam_attempts').insert({
+  const attempt = await supabase.from('exam_attempts').insert({
     enrollment_id: enrollment.id,
     exam_id: `exam-${level.toLowerCase()}`,
     module_id: moduleId,
@@ -166,6 +250,55 @@ export async function saveExamResult(
     total_score: total,
     passed,
     certificate_id: certificateId,
-  })).error)
+    review: review ?? null,
+  }).select('id').single()
+  check(attempt.error)
   await refreshStats(enrollment.id)
+  return attempt.data!.id as string
+}
+
+// ─── Revisar ──────────────────────────────────────────────────────────────────
+
+export interface ExamAttempt {
+  id: string
+  moduleId: string
+  level: CEFRLevel
+  scores: Record<ExamSection, number>
+  total: number
+  passed: boolean
+  completedAt: string
+  review: ExamReview | null
+}
+
+function mapAttempt(row: Record<string, unknown>): ExamAttempt {
+  const moduleId = row.module_id as string
+  return {
+    id: row.id as string,
+    moduleId,
+    level: moduleId.replace('mod-', '').toUpperCase() as CEFRLevel,
+    scores: row.section_scores as Record<ExamSection, number>,
+    total: row.total_score as number,
+    passed: row.passed as boolean,
+    completedAt: row.completed_at as string,
+    review: (row.review as ExamReview | null) ?? null,
+  }
+}
+
+/** Intentos de examen, del más reciente al más antiguo (sin el detalle). */
+export async function getExamAttempts(enrollmentId: string, moduleId?: string): Promise<ExamAttempt[]> {
+  let query = supabase
+    .from('exam_attempts')
+    .select('id, module_id, section_scores, total_score, passed, completed_at')
+    .eq('enrollment_id', enrollmentId)
+    .order('completed_at', { ascending: false })
+  if (moduleId) query = query.eq('module_id', moduleId)
+  const { data, error } = await query
+  check(error)
+  return (data ?? []).map(r => mapAttempt({ ...r, review: null }))
+}
+
+export async function getExamAttempt(id: string): Promise<ExamAttempt | null> {
+  const { data, error } = await supabase.from('exam_attempts').select('*').eq('id', id).maybeSingle()
+  check(error)
+  return data ? mapAttempt(data) : null
 }
