@@ -28,8 +28,9 @@ export async function generateBlockPractice(
   grammarFocus: string,
   level: Level,
   count = 4,
+  help: SpanishHelp = 'lots',
 ): Promise<GeneratedExercise[]> {
-  return (await runTask('practice', { topic, grammarFocus, level, count })).exercises
+  return (await runTask('practice', { topic, grammarFocus, level, count, help })).exercises
 }
 
 export function generateBlockSimulation(topic: string, level: Level): Promise<GeneratedSimulation> {

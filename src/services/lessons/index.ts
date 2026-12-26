@@ -13,6 +13,10 @@ export interface LessonBlockContent {
   discoveryQuestion?: string
   explanation?: string
   examples?: { sentence: string; translation: string; highlight: string }[]
+  structure?: { label: string; pattern: string; example: string }[]
+  whenToUse?: string[]
+  commonMistakes?: { wrong: string; right: string; why: string }[]
+  tip?: string
   exercises?: ExerciseQuestion[]
   character?: string
   characterRole?: string

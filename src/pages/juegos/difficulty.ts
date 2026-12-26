@@ -54,15 +54,15 @@ export const DIFFICULTY: Record<CEFRLevel, Difficulty> = {
 export const GAME_STEPS: { title: string; hint: string; games: GameId[] }[] = [
   {
     title: '1. Calentamiento', hint: 'Reconoce palabras sueltas',
-    games: ['listening_bingo', 'hangman', 'word_rush', 'stress_hunter'],
+    games: ['listening_bingo', 'hangman', 'word_rush', 'stress_hunter', 'number_dictation'],
   },
   {
     title: '2. Práctica', hint: 'Combina palabras y arma frases',
-    games: ['collocation_match', 'sentence_builder', 'wordle', 'phrasal_verb_builder'],
+    games: ['definition_match', 'category_sort', 'collocation_match', 'sentence_builder', 'wordle', 'phrasal_verb_builder'],
   },
   {
     title: '3. Reto', hint: 'Usa todo lo que sabes de tu nivel',
-    games: ['story_order', 'error_detective', 'escape_room', 'boss_battle'],
+    games: ['grammar_snap', 'story_order', 'error_detective', 'escape_room', 'boss_battle'],
   },
 ]
 

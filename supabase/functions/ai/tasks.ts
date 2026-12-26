@@ -71,6 +71,10 @@ const VocabularySchema = z.object({
 const GrammarSchema = z.object({
   discoveryQuestion: z.string(),
   explanation: z.string(),
+  /** Fórmulas de la estructura: afirmativa, negativa, pregunta… */
+  structure: z.array(z.object({ label: z.string(), pattern: z.string(), example: z.string() })),
+  whenToUse: z.array(z.string()),
+  commonMistakes: z.array(z.object({ wrong: z.string(), right: z.string(), why: z.string() })),
   examples: z.array(z.object({
     sentence: z.string(),
     translation: z.string(),
@@ -86,6 +90,10 @@ const PracticeSchema = z.object({
     prompt: z.string(),
     options: z.array(z.string()).optional(),
     correctAnswer: z.string(),
+    /** Pista que ayuda sin dar la respuesta. */
+    hint: z.string(),
+    /** Por qué la respuesta correcta es la correcta. */
+    explanation: z.string(),
   })),
 })
 
@@ -267,23 +275,28 @@ Adapt difficulty to ${level}.`,
 Topic: "${topic}"
 Grammar focus: "${grammarFocus}"
 
+The student has NOT studied this grammar before: teach it from zero, step by step, so they can do the exercises afterwards.
+
 Include:
-- discoveryQuestion: a discovery question ${explainIn(help)} asking the student to notice the pattern (e.g. "¿Qué notas sobre el verbo 'to be' en estas frases?")
-- explanation: clear explanation ${explainIn(help)} of the grammar rule
-- examples: 3-4 English example sentences, each with:
+- discoveryQuestion: a discovery question ${explainIn(help)} asking the student to notice the pattern in the examples (e.g. "¿Qué notas sobre el verbo 'to be' en estas frases?")
+- explanation: a clear, friendly explanation ${explainIn(help)} of the rule in 3-5 short sentences: what it is, how it is formed and what it means. Mention the equivalent in Spanish when it helps.
+- structure: 2-4 formulas showing how to build it (for example affirmative, negative and question, or each form), each with label ${explainIn(help)} (e.g. "Afirmativa"), pattern (e.g. "Sujeto + am / is / are + complemento") and one short English example.
+- whenToUse: 2-4 short points ${explainIn(help)} saying when to use it.
+- commonMistakes: 2-3 typical mistakes of Spanish speakers with this grammar: wrong (incorrect English sentence), right (corrected sentence) and why ${explainIn(help)} in one short sentence.
+- examples: 5-6 English example sentences covering the different forms, each with:
   - sentence: the full English sentence
   - translation: Spanish translation
   - highlight: the key grammatical word/form to highlight (must be a substring of sentence)
 - tip: practical tip ${explainIn(help)} to remember or apply the rule
 
-Adapt complexity to ${level}. Use professional/workplace context.`,
+Adapt complexity to ${level}. Use everyday and work contexts.`,
   }),
 
   practice: task({
     provider: 'gemini',
-    input: z.object({ topic, grammarFocus, level, count }),
+    input: z.object({ topic, grammarFocus, level, count, help }),
     output: PracticeSchema,
-    prompt: ({ topic, grammarFocus, level, count }) => `Generate ${count} practice exercises in English for a ${level} student.
+    prompt: ({ topic, grammarFocus, level, count, help }) => `Generate ${count} practice exercises in English for a ${level} student.
 
 Topic: "${topic}"
 Grammar focus: "${grammarFocus}"
@@ -294,7 +307,11 @@ IDs: p1, p2, p3... for practice / e1, e2, e3... for evaluation.
 
 For multiple_choice: include the "options" field with exactly 4 choices.
 For fill_blank: use ___ in the prompt to mark the blank.
-For true_false: correctAnswer must be "true" or "false".`,
+For true_false: correctAnswer must be "true" or "false".
+
+Every exercise also has:
+- hint: a short clue ${explainIn(help)} that reminds the rule WITHOUT giving the answer (e.g. "Con he / she / it el verbo cambia.")
+- explanation: 1-2 short sentences ${explainIn(help)} explaining why the correct answer is right.`,
   }),
 
   simulation: task({

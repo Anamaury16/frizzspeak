@@ -34,6 +34,8 @@ import ProgresoPage from './pages/progreso/ProgresoPage'
 import HistorialPage from './pages/historial/HistorialPage'
 import HistorialDiaPage from './pages/historial/HistorialDiaPage'
 import RevisionExamenPage from './pages/examen/RevisionExamenPage'
+import LeccionesPage from './pages/lecciones/LeccionesPage'
+import LeccionPage from './pages/lecciones/LeccionPage'
 import CertificadosPage from './pages/certificados/CertificadosPage'
 import AjustesPage from './pages/ajustes/AjustesPage'
 import PlanesPage from './pages/planes/PlanesPage'
@@ -70,6 +72,8 @@ function App() {
                 <Route path="/historial" element={<HistorialPage />} />
                 <Route path="/historial/:dayId" element={<HistorialDiaPage />} />
                 <Route path="/examenes/:id" element={<RevisionExamenPage />} />
+                <Route path="/lecciones" element={<LeccionesPage />} />
+                <Route path="/lecciones/:id" element={<LeccionPage />} />
                 <Route path="/certificados" element={<CertificadosPage />} />
                 <Route path="/ajustes" element={<AjustesPage />} />
                 <Route path="/planes" element={<PlanesPage />} />

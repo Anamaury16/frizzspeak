@@ -1,6 +1,6 @@
 import type { Game, GameRecord } from '../../types'
 
-// ─── All 12 games ────────────────────────────────────────────────────────────
+// ─── All games ────────────────────────────────────────────────────────────
 
 export const allGames: Game[] = [
   {
@@ -97,6 +97,38 @@ export const allGames: Game[] = [
     description: 'El desafío final: responde preguntas de todos los tipos para vencer al jefe de nivel.',
     practices: 'Vocabulario y gramática de tu nivel',
     durationMinutes: 20,
+    available: true,
+  },
+  {
+    id: 'definition_match',
+    name: 'Conecta definiciones',
+    description: 'Une cada palabra con su definición. Todo en inglés, para que pienses en inglés.',
+    practices: 'Vocabulario, comprensión en inglés',
+    durationMinutes: 5,
+    available: true,
+  },
+  {
+    id: 'category_sort',
+    name: 'Categorías',
+    description: 'Clasifica cada palabra en su grupo: de comida y ropa en A1 a formal o informal en B2.',
+    practices: 'Vocabulario y gramática por nivel',
+    durationMinutes: 5,
+    available: true,
+  },
+  {
+    id: 'grammar_snap',
+    name: 'Grammar Snap',
+    description: 'Completa frases contra el reloj eligiendo la forma correcta. Las rachas suman puntos extra.',
+    practices: 'Gramática de tu nivel, rapidez',
+    durationMinutes: 2,
+    available: true,
+  },
+  {
+    id: 'number_dictation',
+    name: 'Dictado de números',
+    description: 'Escucha números, precios, años y teléfonos y escríbelos con cifras.',
+    practices: 'Números, escucha',
+    durationMinutes: 5,
     available: true,
   },
 ]

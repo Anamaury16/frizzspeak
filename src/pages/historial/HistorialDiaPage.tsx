@@ -123,6 +123,28 @@ function BlockView({ type, title, c, record }: { type: BlockType; title: string;
         <Section icon={icon} title={title}>
           {c.discoveryQuestion && <p className="text-sm text-night/60 italic mb-2">{c.discoveryQuestion}</p>}
           <p className="text-night/80 text-sm leading-relaxed whitespace-pre-line">{c.explanation}</p>
+          {c.structure?.length ? (
+            <div className="mt-3 space-y-1.5">
+              {c.structure.map((st, i) => (
+                <p key={i} className="text-sm">
+                  <span className="text-night/50 text-xs font-semibold">{st.label}: </span>
+                  <span className="font-mono text-night">{st.pattern}</span>
+                  {st.example && <span className="text-night/60 italic"> → {st.example}</span>}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          {c.commonMistakes?.length ? (
+            <div className="mt-3 space-y-1.5">
+              {c.commonMistakes.map((m, i) => (
+                <p key={i} className="text-sm">
+                  <span className="text-red-500 line-through">{m.wrong}</span>
+                  <span className="text-green-700 font-semibold"> → {m.right}</span>
+                  <span className="block text-xs text-night/50">{m.why}</span>
+                </p>
+              ))}
+            </div>
+          ) : null}
           {c.examples?.length ? (
             <ul className="mt-3 space-y-1.5">
               {c.examples.map((ex, i) => (

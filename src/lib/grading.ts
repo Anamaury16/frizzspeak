@@ -14,6 +14,8 @@ export interface SimpleQuestion {
   prompt: string
   options?: string[]
   correctAnswer: string
+  hint?: string
+  explanation?: string
 }
 
 /**
@@ -22,7 +24,7 @@ export interface SimpleQuestion {
  * reasignan los ids porque pueden venir repetidos.
  */
 export function cleanQuestions(
-  questions: Pick<ExerciseQuestion, 'type' | 'prompt' | 'options' | 'correctAnswer'>[],
+  questions: (Pick<ExerciseQuestion, 'type' | 'prompt' | 'options' | 'correctAnswer'> & { hint?: string; explanation?: string })[],
   idPrefix: string,
 ): SimpleQuestion[] {
   const result: SimpleQuestion[] = []
@@ -30,6 +32,7 @@ export function cleanQuestions(
     if (typeof q.correctAnswer !== 'string' || !q.correctAnswer.trim() || !q.prompt.trim()) continue
     const id = `${idPrefix}-${result.length + 1}`
     const answer = q.correctAnswer.trim()
+    const extra = { ...(q.hint ? { hint: q.hint } : {}), ...(q.explanation ? { explanation: q.explanation } : {}) }
 
     if (q.type === 'multiple_choice') {
       const options = [...new Set(q.options ?? [])]
@@ -37,13 +40,13 @@ export function cleanQuestions(
       const byLetter = /^[A-D]$/i.test(answer) ? options[answer.toUpperCase().charCodeAt(0) - 65] : undefined
       const correctAnswer = byText ?? byLetter
       if (options.length < 2 || !correctAnswer) continue
-      result.push({ id, type: q.type, prompt: q.prompt, options, correctAnswer })
+      result.push({ id, type: q.type, prompt: q.prompt, options, correctAnswer, ...extra })
     } else if (q.type === 'true_false') {
       const value = normalize(answer)
       const correctAnswer = ['true', 'verdadero'].includes(value) ? 'true' : ['false', 'falso'].includes(value) ? 'false' : null
-      if (correctAnswer) result.push({ id, type: q.type, prompt: q.prompt, correctAnswer })
+      if (correctAnswer) result.push({ id, type: q.type, prompt: q.prompt, correctAnswer, ...extra })
     } else if (q.type === 'fill_blank') {
-      result.push({ id, type: q.type, prompt: q.prompt, correctAnswer: answer })
+      result.push({ id, type: q.type, prompt: q.prompt, correctAnswer: answer, ...extra })
     }
   }
   return result

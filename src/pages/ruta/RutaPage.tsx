@@ -502,6 +502,18 @@ export default function RutaPage() {
       {/* Ruta tab */}
       {!loading && !failed && activeTab === 'ruta' && (
         <div className="space-y-4">
+          <button
+            onClick={() => navigate('/lecciones')}
+            className="w-full flex items-center gap-3 text-left bg-glacier/5 border border-glacier/20 rounded-2xl px-4 py-3 hover:border-glacier/50 transition-colors"
+          >
+            <span className="text-2xl" aria-hidden="true">📘</span>
+            <span className="flex-1 min-w-0">
+              <span className="block font-semibold text-night text-sm">Lecciones extra</span>
+              <span className="block text-xs text-night/55">Gramática paso a paso, números, correos y direcciones. Hazlas cuando quieras.</span>
+            </span>
+            <span className="text-glacier text-sm font-semibold shrink-0">Ver →</span>
+          </button>
+
           {/* Unlocked modules from API */}
           {modules.map((mod, idx) => {
             const prevLevel = idx > 0 ? modules[idx - 1].level : undefined

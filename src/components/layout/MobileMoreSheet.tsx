@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate, NavLink } from 'react-router-dom'
 import {
   BookOpen, Gamepad2, Headphones, TrendingUp, Award,
-  MessageCircle, Settings, Map, LogOut, X, History,
+  MessageCircle, Settings, Map, LogOut, X, History, GraduationCap,
 } from 'lucide-react'
 import { useAuth, useEnrollment } from '../../contexts/AuthContext'
 import Avatar from '../ui/Avatar'
@@ -14,6 +14,7 @@ interface MobileMoreSheetProps {
 }
 
 const gridItems = [
+  { to: '/lecciones',    label: 'Lecciones extra', icon: GraduationCap },
   { to: '/palabras',     label: 'Palabras',     icon: BookOpen },
   { to: '/conversacion', label: 'Conversación',  icon: MessageCircle },
   { to: '/juegos',       label: 'Juegos',        icon: Gamepad2 },

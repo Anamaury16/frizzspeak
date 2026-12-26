@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   Star,
   Sparkles,
+  Lightbulb,
 } from 'lucide-react'
 import { ExitConfirmModal } from '../../components/layout/FocusLayout'
 import AudioPlayer from '../../components/ui/AudioPlayer'
@@ -75,6 +76,10 @@ interface MockBlock {
   discoveryQuestion?: string
   explanation?: string
   examples?: GrammarExample[]
+  structure?: { label: string; pattern: string; example: string }[]
+  whenToUse?: string[]
+  commonMistakes?: { wrong: string; right: string; why: string }[]
+  tip?: string
   exercises?: ExerciseQuestion[]
   character?: string
   characterRole?: string
@@ -683,13 +688,10 @@ function GrammarBlock({
           onClick={() => setRevealed(true)}
           className="w-full py-3 rounded-xl border-2 border-glacier/30 text-glacier font-semibold hover:bg-glacier/5 transition-colors"
         >
-          Revelar regla
+          Ver la explicación
         </button>
       ) : (
-        <div className="bg-ice rounded-2xl p-4 border border-glacier/20">
-          <p className="text-xs font-semibold text-glacier uppercase tracking-wide mb-2">La regla</p>
-          <p className="text-night text-sm leading-relaxed">{block.explanation}</p>
-        </div>
+        <GrammarRule block={block} />
       )}
 
       <button
@@ -705,6 +707,89 @@ function GrammarBlock({
         <ChevronRight className="w-4 h-4" />
       </button>
     </div>
+  )
+}
+
+/** La explicación completa de la gramática: regla, estructura, cuándo usarla y errores comunes. */
+function GrammarRule({ block, compact = false }: { block: MockBlock; compact?: boolean }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="bg-ice rounded-2xl p-4 border border-glacier/20">
+        <p className="text-xs font-semibold text-glacier uppercase tracking-wide mb-2">La regla</p>
+        <p className="text-night text-sm leading-relaxed whitespace-pre-line">{block.explanation}</p>
+      </div>
+
+      {block.structure && block.structure.length > 0 && (
+        <div className="bg-white rounded-2xl p-4 border border-ice">
+          <p className="text-xs font-semibold text-glacier uppercase tracking-wide mb-2">Cómo se forma</p>
+          <div className="flex flex-col gap-2.5">
+            {block.structure.map((st, i) => (
+              <div key={i} className="text-sm">
+                <p className="text-night/50 text-xs font-semibold">{st.label}</p>
+                <p className="font-mono text-night bg-snow rounded-lg px-2.5 py-1.5 mt-0.5">{st.pattern}</p>
+                {st.example && <p className="text-night/70 italic mt-1">→ {st.example}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!compact && block.whenToUse && block.whenToUse.length > 0 && (
+        <div className="bg-white rounded-2xl p-4 border border-ice">
+          <p className="text-xs font-semibold text-glacier uppercase tracking-wide mb-2">Cuándo se usa</p>
+          <ul className="list-disc list-inside text-sm text-night/80 space-y-1">
+            {block.whenToUse.map((w, i) => <li key={i}>{w}</li>)}
+          </ul>
+        </div>
+      )}
+
+      {block.commonMistakes && block.commonMistakes.length > 0 && (
+        <div className="bg-white rounded-2xl p-4 border border-ice">
+          <p className="text-xs font-semibold text-glacier uppercase tracking-wide mb-2">Errores comunes</p>
+          <div className="flex flex-col gap-2.5">
+            {block.commonMistakes.map((m, i) => (
+              <div key={i} className="text-sm">
+                <p><span className="text-red-500 line-through">{m.wrong}</span></p>
+                <p className="text-green-700 font-semibold">✓ {m.right}</p>
+                <p className="text-night/55 text-xs">{m.why}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!compact && block.tip && (
+        <div className="flex gap-2 bg-amber-50 rounded-2xl p-4 text-sm text-amber-800">
+          <Lightbulb className="w-4 h-4 shrink-0 mt-0.5" />
+          <p>{block.tip}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Pista antes de responder y explicación después. */
+function QuestionHelp({ q, answered }: { q: ExerciseQuestion; answered?: string }) {
+  const [showHint, setShowHint] = useState(false)
+  if (!answered) {
+    if (!q.hint) return null
+    return showHint ? (
+      <p className="text-xs text-amber-700 bg-amber-50 rounded-xl px-3 py-2 flex gap-1.5">
+        <Lightbulb className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {q.hint}
+      </p>
+    ) : (
+      <button onClick={() => setShowHint(true)} className="self-start text-xs text-amber-600 font-semibold hover:underline flex items-center gap-1">
+        <Lightbulb className="w-3.5 h-3.5" /> Ver pista
+      </button>
+    )
+  }
+  if (!q.explanation) return null
+  const ok = isCorrectAnswer({ correctAnswer: String(q.correctAnswer) }, answered)
+  return (
+    <p className={`text-xs rounded-xl px-3 py-2 ${ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>
+      <span className="font-semibold">{ok ? '¡Correcto! ' : 'Explicación: '}</span>
+      {q.explanation}
+    </p>
   )
 }
 
@@ -862,9 +947,12 @@ function TrueFalseQuestion({
 
 function PracticeBlock({
   block,
+  rule,
   onComplete,
 }: {
   block: MockBlock
+  /** La gramática del día, para repasarla mientras practica. */
+  rule?: MockBlock
   onComplete: () => void
 }) {
   const exercises = block.exercises ?? []
@@ -883,6 +971,13 @@ function PracticeBlock({
           {Object.keys(answers).length}/{exercises.length} respondidos
         </span>
       </div>
+
+      {rule?.explanation && (
+        <details className="bg-glacier/5 border border-glacier/15 rounded-2xl px-4 py-3">
+          <summary className="text-sm font-semibold text-glacier cursor-pointer">📘 Recuerda la regla antes de responder</summary>
+          <div className="mt-3"><GrammarRule block={rule} compact /></div>
+        </details>
+      )}
 
       {exercises.map((ex, i) => (
         <div key={ex.id} className="bg-white rounded-2xl border border-ice p-4 flex flex-col gap-3">
@@ -911,6 +1006,7 @@ function PracticeBlock({
               showFeedback
             />
           )}
+          <QuestionHelp q={ex} answered={answers[ex.id]} />
         </div>
       ))}
 
@@ -1551,13 +1647,21 @@ async function generateBlock(
 
     case 'grammar': {
       const g = await generateBlockGrammar(day.topic, day.grammarFocus, level, help)
-      return { discoveryQuestion: g.discoveryQuestion, explanation: g.explanation, examples: g.examples }
+      return {
+        discoveryQuestion: g.discoveryQuestion,
+        explanation: g.explanation,
+        examples: g.examples,
+        structure: g.structure,
+        whenToUse: g.whenToUse,
+        commonMistakes: g.commonMistakes,
+        tip: g.tip,
+      }
     }
 
     case 'practice':
       return {
         exercises: assertNotEmpty(
-          cleanQuestions(await generateBlockPractice(day.topic, day.grammarFocus, level, 4), `p${idx}`),
+          cleanQuestions(await generateBlockPractice(day.topic, day.grammarFocus, level, 4, help), `p${idx}`),
         ),
       }
 
@@ -1576,7 +1680,7 @@ async function generateBlock(
       // Si la IA falla se usa el quiz fijo del día: la evaluación no se puede saltar.
       const fixed = cleanQuestions((day.quiz?.questions ?? []).map(q => ({ ...q })), `q${idx}`)
       try {
-        const generated = cleanQuestions(await generateBlockPractice(day.topic, day.grammarFocus, level, 5), `e${idx}`)
+        const generated = cleanQuestions(await generateBlockPractice(day.topic, day.grammarFocus, level, 5, help), `e${idx}`)
         if (generated.length >= 3) return { questions: generated }
       } catch (err) {
         if (fixed.length === 0) throw err
@@ -1690,6 +1794,8 @@ export default function ClasePage() {
 
   // Palabras del día ya generadas, para poder tocarlas en los textos
   const dayWords = [...aiContent.values()].flatMap(b => b.words ?? [])
+  const grammarIndex = baseBlocks.findIndex(b => b.type === 'grammar')
+  const grammarContent = grammarIndex >= 0 ? { ...baseBlocks[grammarIndex], ...aiContent.get(grammarIndex) } as MockBlock : undefined
 
   // ─── Generar el contenido del bloque actual ───────────────────────────────
   useEffect(() => {
@@ -2005,7 +2111,7 @@ export default function ClasePage() {
               )}
 
               {currentBlock.type === 'practice' && (
-                <PracticeBlock block={currentBlock} onComplete={handleBlockComplete} />
+                <PracticeBlock block={currentBlock} rule={grammarContent} onComplete={handleBlockComplete} />
               )}
 
               {currentBlock.type === 'simulation' && (

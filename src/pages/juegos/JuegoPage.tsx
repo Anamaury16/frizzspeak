@@ -7,6 +7,7 @@ import { BossBattle, CollocationMatch, ErrorDetective, EscapeRoom, StoryOrder } 
 import { Hangman, ListeningBingo, SentenceBuilder, StressHunter, useWordPool } from './WordGames'
 import { DIFFICULTY, PHRASAL_VERBS, WORDLE_WORDS } from './difficulty'
 import { GameData, ResultScreen, shuffle } from './shared'
+import { CategorySort, DefinitionMatch, GrammarSnap, NumberDictation } from './NewGames'
 import { useEnrollment } from '../../contexts/AuthContext'
 
 // ─── Wordle data ─────────────────────────────────────────────────────────────
@@ -507,6 +508,10 @@ const GAMES: Record<GameId, ComponentType> = {
   stress_hunter: StressHunter,
   collocation_match: CollocationMatch,
   boss_battle: BossBattle,
+  definition_match: DefinitionMatch,
+  category_sort: CategorySort,
+  grammar_snap: GrammarSnap,
+  number_dictation: NumberDictation,
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────

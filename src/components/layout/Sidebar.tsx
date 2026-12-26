@@ -5,7 +5,7 @@ import {
   Headphones, NotebookPen, TrendingUp, Award,
   MessageCircle, Settings, LogOut,
   ChevronLeft, ChevronRight,
-  ChevronDown, Check, History,
+  ChevronDown, Check, History, GraduationCap,
 } from 'lucide-react'
 import AppBrand from '../ui/AppBrand'
 import Avatar from '../ui/Avatar'
@@ -27,6 +27,7 @@ const learnItems: NavItem[] = [
   { to: '/ruta',     label: 'Mi ruta',      icon: Map },
   { to: '/repaso',   label: 'Repaso',       icon: Layers },
   { to: '/palabras', label: 'Palabras',     icon: BookOpen },
+  { to: '/lecciones',    label: 'Lecciones extra', icon: GraduationCap },
   { to: '/conversacion', label: 'Conversación', icon: MessageCircle },
   { to: '/juegos',   label: 'Juegos',       icon: Gamepad2 },
 ]

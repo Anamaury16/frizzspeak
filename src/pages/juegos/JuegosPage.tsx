@@ -21,6 +21,10 @@ const GAME_ICONS: Record<string, string> = {
   stress_hunter: '🎵',
   collocation_match: '🤝',
   boss_battle: '⚔️',
+  definition_match: '🔗',
+  category_sort: '🗂️',
+  grammar_snap: '⚡',
+  number_dictation: '🔢',
 }
 
 export default function JuegosPage() {

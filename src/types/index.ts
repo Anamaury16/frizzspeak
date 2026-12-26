@@ -261,6 +261,7 @@ export interface ExerciseQuestion {
   options?: string[]
   correctAnswer: string | string[]
   explanation?: string
+  hint?: string
   audioUrl?: string
 }
 
@@ -438,6 +439,10 @@ export type GameId =
   | 'stress_hunter'
   | 'collocation_match'
   | 'boss_battle'
+  | 'definition_match'
+  | 'category_sort'
+  | 'grammar_snap'
+  | 'number_dictation'
 
 export interface Game {
   id: GameId
